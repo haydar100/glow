@@ -436,6 +436,49 @@ private slots:
         }
     }
 
+    void followsTheWhitesItIsGiven() {
+        const circadian::Sun sun{QTime(7, 0), QTime(19, 0)};
+        const circadian::Range range{2700, 4500};
+        QCOMPARE(circadian::stepAt(QTime(3, 0), sun, range).kelvin, 2700);
+        QCOMPARE(circadian::stepAt(QTime(13, 0), sun, range).kelvin, 4500);
+        for (int minute = 0; minute < 1440; minute += 7) {
+            const int k = circadian::stepAt(QTime(0, 0).addSecs(minute * 60), sun, range).kelvin;
+            QVERIFY2(k >= 2700 && k <= 4500, qPrintable(QString::number(k)));
+        }
+    }
+
+    void changingTheWhitesMovesTheLights() {
+        Home home;
+        QVERIFY(home.start());
+        Backend &backend = *home.backend;
+        QDateTime now(QDate(2026, 3, 20), QTime(13, 0));
+        backend.setClock([&] { return now; });
+        backend.setLocation({});
+        backend.setCircadian(home.row("aa0000000001"), true);
+        QTRY_COMPARE(home.color->sent.size(), 1);
+        QCOMPARE(home.color->sent[0].value("temp").toInt(), 5500);
+
+        // A cooler limit for the day: the light follows at once, and still
+        // follows afterwards rather than taking it for a change made elsewhere.
+        backend.setDayKelvin(4500);
+        QTRY_COMPARE(home.color->sent.size(), 2);
+        QCOMPARE(home.color->sent[1].value("temp").toInt(), 4500);
+        backend.refresh();
+        QTest::qWait(300);
+        backend.applyCircadian();
+        QVERIFY(home.light("aa0000000001").circadian);
+        // Out of range is held to what bulbs can show.
+        backend.setNightKelvin(1000);
+        QCOMPARE(backend.nightKelvin(), 2200);
+
+        // Remembered once the slider rests.
+        backend.setNightKelvin(2700);
+        QTest::qWait(600);
+        QVERIFY(home.restart());
+        QCOMPARE(home.backend->nightKelvin(), 2700);
+        QCOMPARE(home.backend->dayKelvin(), 4500);
+    }
+
     void runsTheCircadianRhythm() {
         Home home;
         QVERIFY(home.start());

@@ -33,6 +33,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString sunset READ sunset NOTIFY circadianChanged)
     Q_PROPERTY(QVariantList circadianDay READ circadianDay NOTIFY circadianChanged)
     Q_PROPERTY(double dayProgress READ dayProgress NOTIFY circadianChanged)
+    // The rhythm's warmest white, at night, and its coolest, around noon.
+    Q_PROPERTY(int nightKelvin READ nightKelvin WRITE setNightKelvin NOTIFY circadianChanged)
+    Q_PROPERTY(int dayKelvin READ dayKelvin WRITE setDayKelvin NOTIFY circadianChanged)
 
 public:
     // Tests pass a temp folder for the saved names and a port of their own.
@@ -48,6 +51,10 @@ public:
     QString sunset() const;
     QVariantList circadianDay() const;
     double dayProgress() const;
+    int nightKelvin() const { return m_range.night; }
+    int dayKelvin() const { return m_range.day; }
+    void setNightKelvin(int kelvin);
+    void setDayKelvin(int kelvin);
 
     // Tests set the time and place; otherwise the clock and the system time
     // zone's main city.
@@ -150,6 +157,9 @@ private:
     QTimer m_circadianTimer;
     std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTime(); };
     circadian::Location m_location;
+    circadian::Range m_range;
+    // Dragging a slider saves once it rests, not at every step.
+    QTimer m_saveTimer;
     std::function<void(bool)> m_scheduler;
     bool m_circadianDirty = false;
 };

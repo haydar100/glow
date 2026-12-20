@@ -3,6 +3,7 @@
         <file alias="Main.qml">Main.qml</file>
         <file alias="LightRow.qml">LightRow.qml</file>
         <file alias="ColorField.qml">ColorField.qml</file>
+        <file alias="KelvinSlider.qml">KelvinSlider.qml</file>
         <file alias="refresh.svg">refresh.svg</file>
         <file alias="zones.tab">../share/zones.tab</file>
         <file alias="tray/on-16.png">../share/tray/on-16.png</file>
@@ -17,6 +18,7 @@
         <file alias="tray/off-64.png">../share/tray/off-64.png</file>
         <file alias="glow.svg">../share/glow.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/bg.json">i18n/bg.json</file>
         <file alias="i18n/nl.json">i18n/nl.json</file>
         <file alias="i18n/tr.json">i18n/tr.json</file>
     </qresource>

@@ -11,6 +11,8 @@ Glow can move lights along a circadian rhythm: warm and dim at night, cool and
 bright around noon, and warm again through the evening, following sunrise and
 sunset where you are (from your time zone; no location is looked up online).
 Turn it on per light, or for all of them, with the switch under Brightness or `R`.
+Two sliders under it set how warm the nights get and how cool the days (2,200 K
+and 5,500 K to start); the whole day stretches between them, for every light.
 
 - Lights that are off stay off; the rhythm moves the ones that are on, and a
   light you switch on comes on at the step it is at.

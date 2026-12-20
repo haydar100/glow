@@ -104,7 +104,7 @@ ApplicationWindow {
 
             // The lights.
             Rectangle {
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: 320
                 Layout.fillHeight: true
                 color: Qt.tint(theme.background, Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.04))
 
@@ -393,6 +393,29 @@ ApplicationWindow {
                             color: theme.colors.muted
                             font.pixelSize: 12
                             text: qsTr("Sunrise %1 · Sunset %2").arg(backend.sunrise).arg(backend.sunset)
+                        }
+
+                        // How warm the nights get and how cool the days, for
+                        // every light that follows the rhythm.
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            visible: win.curCircadian
+                            spacing: 24
+                            KelvinSlider {
+                                objectName: "night"
+                                Layout.fillWidth: true
+                                label: qsTr("Night")
+                                kelvin: backend.nightKelvin
+                                onMoved: kelvin => backend.nightKelvin = kelvin
+                            }
+                            KelvinSlider {
+                                objectName: "day"
+                                Layout.fillWidth: true
+                                label: qsTr("Day")
+                                kelvin: backend.dayKelvin
+                                onMoved: kelvin => backend.dayKelvin = kelvin
+                            }
                         }
                     }
 

@@ -23,6 +23,13 @@ struct Sun {
     QTime sunset{19, 0};
 };
 
+// The warmest white, at night, and the coolest, around noon; the rest of the
+// day falls between them.
+struct Range {
+    int night = 2200;
+    int day = 5500;
+};
+
 struct Step {
     int kelvin = 2200;
     int brightness = 40;
@@ -40,6 +47,6 @@ Location systemLocation();
 Sun sunOn(const QDate &date, const Location &where, const QTimeZone &zone);
 
 // The white and brightness for a moment, given that day's sun.
-Step stepAt(const QTime &time, const Sun &sun);
+Step stepAt(const QTime &time, const Sun &sun, const Range &range = {});
 
 } // namespace circadian

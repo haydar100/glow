@@ -1,0 +1,21 @@
+{
+  "tooltip.on": {
+    "one": "Включени: %1 от %2 лампи",
+    "other": "Включени: %1 от %2 лампи"
+  },
+  "tooltip.off": "Лампите са изключени",
+  "tooltip.hint": "Щракнете за вкл./изкл., десен бутон за всяка лампа",
+  "tooltip.missing": "Glow не е инсталиран",
+  "tooltip.error": "Лампите не са достъпни",
+  "popup.title": "Лампи",
+  "popup.all": "Всички лампи",
+  "popup.open": "Отвори Glow",
+  "popup.none": "Не са открити лампи",
+  "popup.notResponding": "Не отговаря",
+  "light.color": "Цветна лампа %1",
+  "light.white": "Бяла лампа %1",
+  "light.plain": "Лампа %1",
+  "popup.circadian": "Циркаден ритъм",
+  "popup.circadianHint": "Топло нощем, студено денем",
+  "popup.circadianLevel": "Циркаден · %1 %"
+}

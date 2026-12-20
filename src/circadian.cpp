@@ -95,29 +95,30 @@ Sun sunOn(const QDate &date, const Location &where, const QTimeZone &zone) {
     return sun;
 }
 
-Step stepAt(const QTime &time, const Sun &sun) {
+Step stepAt(const QTime &time, const Sun &sun, const Range &range) {
     const double rise = minutesOf(sun.sunrise);
     const double set = minutesOf(sun.sunset);
     const double noon = (rise + set) / 2;
-    // The day's shape, as (minute, kelvin, brightness): night until an hour
-    // before sunrise, daylight building to noon, a long warm evening after
-    // sunset, and night again.
+    // The day's shape, as (minute, share of the way from the night's white to
+    // the day's, brightness): night until an hour before sunrise, daylight
+    // building to noon, a long warm evening after sunset, and night again.
     struct Key {
         double minute;
         double kelvin;
         double brightness;
     };
+    const auto white = [&](double share) { return range.night + (range.day - range.night) * share; };
     QList<Key> keys{
-        {rise - 60, 2200, 40}, {rise + 60, 4000, 80},  {noon, 5500, 100},
-        {set - 90, 4200, 100}, {set, 3000, 85},        {set + 150, 2200, 50},
-        {set + 210, 2200, 40},
+        {rise - 60, white(0), 40},       {rise + 60, white(0.545), 80}, {noon, white(1), 100},
+        {set - 90, white(0.606), 100},   {set, white(0.242), 85},       {set + 150, white(0), 50},
+        {set + 210, white(0), 40},
     };
     // On short winter days the keys can cross; keep them in order.
     for (int i = 1; i < keys.size(); ++i)
         keys[i].minute = std::max(keys[i].minute, keys[i - 1].minute + 1);
 
     const double now = minutesOf(time) + time.second() / 60.0;
-    Step step;
+    Step step{range.night, 40};
     if (now <= keys.first().minute || now >= keys.last().minute)
         return step;  // night
     for (int i = 1; i < keys.size(); ++i) {

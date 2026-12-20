@@ -91,6 +91,10 @@ Backend::Backend(const QString &configDirectory, quint16 port, QObject *parent)
         });
     });
 
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(400);
+    connect(&m_saveTimer, &QTimer::timeout, this, &Backend::save);
+
     loadSaved();
     if (!m_circadian.isEmpty())
         m_circadianTimer.start();
@@ -389,7 +393,7 @@ circadian::Sun Backend::sunToday() const {
 }
 
 circadian::Step Backend::currentStep() const {
-    return circadian::stepAt(m_now().time(), sunToday());
+    return circadian::stepAt(m_now().time(), sunToday(), m_range);
 }
 
 QString Backend::sunrise() const {
@@ -404,7 +408,7 @@ QVariantList Backend::circadianDay() const {
     QVariantList colors;
     const circadian::Sun sun = sunToday();
     for (int half = 0; half < 48; ++half) {
-        const circadian::Step step = circadian::stepAt(QTime(half / 2, half % 2 * 30).addSecs(15 * 60), sun);
+        const circadian::Step step = circadian::stepAt(QTime(half / 2, half % 2 * 30).addSecs(15 * 60), sun, m_range);
         // Dimmer steps show darker, so the strip reads as the day's light.
         QColor color = wiz::kelvinToColor(step.kelvin);
         color.setHsvF(color.hsvHueF(), color.hsvSaturationF(), 0.35 + 0.65 * step.brightness / 100.0);
@@ -415,6 +419,28 @@ QVariantList Backend::circadianDay() const {
 
 double Backend::dayProgress() const {
     return m_now().time().msecsSinceStartOfDay() / 86400000.0;
+}
+
+void Backend::setNightKelvin(int kelvin) {
+    kelvin = qBound(2200, kelvin, 6500);
+    if (kelvin == m_range.night)
+        return;
+    m_range.night = kelvin;
+    // The lights that follow take the new white now; the light's own last
+    // step moves with it, so this isn't mistaken for a change made elsewhere.
+    applyCircadian();
+    m_saveTimer.start();
+    emit circadianChanged();
+}
+
+void Backend::setDayKelvin(int kelvin) {
+    kelvin = qBound(2200, kelvin, 6500);
+    if (kelvin == m_range.day)
+        return;
+    m_range.day = kelvin;
+    applyCircadian();
+    m_saveTimer.start();
+    emit circadianChanged();
 }
 
 void Backend::setCircadian(int row, bool on) {
@@ -546,7 +572,11 @@ void Backend::loadSaved() {
     QFile file(m_configFile);
     if (!file.open(QIODevice::ReadOnly))
         return;
-    const QJsonObject lights = QJsonDocument::fromJson(file.readAll()).object().value("lights").toObject();
+    const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+    const QJsonObject rhythm = saved.value("rhythm").toObject();
+    m_range.night = qBound(2200, rhythm.value("night").toInt(m_range.night), 6500);
+    m_range.day = qBound(2200, rhythm.value("day").toInt(m_range.day), 6500);
+    const QJsonObject lights = saved.value("lights").toObject();
     for (auto it = lights.begin(); it != lights.end(); ++it) {
         const QJsonObject light = it.value().toObject();
         if (const QString name = light.value("name").toString(); !name.isEmpty())
@@ -577,6 +607,7 @@ void Backend::save() const {
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return;
-    file.write(QJsonDocument(QJsonObject{{"lights", lights}}).toJson());
+    const QJsonObject rhythm{{"night", m_range.night}, {"day", m_range.day}};
+    file.write(QJsonDocument(QJsonObject{{"lights", lights}, {"rhythm", rhythm}}).toJson());
     file.commit();
 }
