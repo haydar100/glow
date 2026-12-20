@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Glow
+Comment=Control your WiZ lights
+Comment[da]=Styr dine WiZ-lamper
+Keywords=wiz;light;lamp;bulb;smart;
+Exec=glow
+Icon=glow
+Terminal=false
+Categories=Utility;
+StartupWMClass=glow

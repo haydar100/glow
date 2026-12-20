@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "haydar100.glow",
+  "name": "Glow",
+  "version": "1.0.0",
+  "author": "haydar100",
+  "license": "MIT",
+  "description": "Turn your WiZ lights on and off from the bar",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Glow",
+    "description": "Click to turn the WiZ lights on or off; right-click for each light",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

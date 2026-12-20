@@ -1,0 +1,15 @@
+{
+  "tooltip.on": { "one": "%1 of %2 lights on", "other": "%1 of %2 lights on" },
+  "tooltip.off": "Lights off",
+  "tooltip.hint": "Click to turn on or off, right-click for each light",
+  "tooltip.missing": "Glow isn't installed",
+  "tooltip.error": "Couldn't reach the lights",
+  "popup.title": "Lights",
+  "popup.all": "All lights",
+  "popup.open": "Open Glow",
+  "popup.none": "No lights found",
+  "popup.notResponding": "Not responding",
+  "light.color": "Color light %1",
+  "light.white": "White light %1",
+  "light.plain": "Light %1"
+}

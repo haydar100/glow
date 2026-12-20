@@ -1,0 +1,406 @@
+#include "backend.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QNetworkDatagram>
+#include <QNetworkInterface>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+#include "wiz.h"
+
+namespace {
+
+// Scans ask this many addresses at a time, so a /24 is swept in well under a
+// second without overrunning the socket's send buffer.
+constexpr int SweepBatch = 32;
+constexpr int SweepIntervalMs = 15;
+// How long after the last request a scan keeps listening for answers.
+constexpr int ScanListenMs = 2500;
+constexpr int RefreshTimeoutMs = 2000;
+constexpr int FlushDelayMs = 60;
+
+} // namespace
+
+Backend::Backend(const QString &configDirectory, quint16 port, QObject *parent)
+    : QObject(parent), m_port(port ? port : wiz::Port) {
+    const QString folder = configDirectory.isEmpty()
+                               ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/glow"
+                               : configDirectory;
+    m_configFile = folder + "/lights.json";
+
+    // Answers come back to whatever port we send from. Replies to a broadcast
+    // are often dropped by a firewall (ufw on Omarchy), as they don't come from
+    // the address that was asked; replies to a direct request get through, so
+    // a scan asks every address on the network directly as well.
+    //
+    // The sweep has a socket of its own: most addresses it asks have nothing
+    // behind them, and Linux reports each failed delivery as an error on the
+    // socket's next send, which would swallow requests to the real lights.
+    if (!m_socket.bind(QHostAddress::AnyIPv4, 0) || !m_sweepSocket.bind(QHostAddress::AnyIPv4, 0))
+        m_problem = "socket";
+    connect(&m_socket, &QUdpSocket::readyRead, this, [this] { read(&m_socket); });
+    connect(&m_sweepSocket, &QUdpSocket::readyRead, this, [this] { read(&m_sweepSocket); });
+
+    m_sweepTimer.setInterval(SweepIntervalMs);
+    connect(&m_sweepTimer, &QTimer::timeout, this, &Backend::sendNextBatch);
+    m_scanEnd.setSingleShot(true);
+    connect(&m_scanEnd, &QTimer::timeout, this, [this] { setScanning(false); });
+
+    m_flushTimer.setSingleShot(true);
+    m_flushTimer.setInterval(FlushDelayMs);
+    connect(&m_flushTimer, &QTimer::timeout, this, &Backend::flush);
+
+    // UDP can lose a datagram; a change the light hasn't confirmed goes once
+    // more, then is given up on.
+    m_resendTimer.setSingleShot(true);
+    m_resendTimer.setInterval(400);
+    connect(&m_resendTimer, &QTimer::timeout, this, [this] {
+        for (auto it = m_unconfirmed.begin(); it != m_unconfirmed.end(); ++it)
+            send(it.key(), it.value());
+        QTimer::singleShot(600, this, [this] {
+            if (!m_unconfirmed.isEmpty()) {
+                for (auto it = m_unconfirmed.begin(); it != m_unconfirmed.end(); ++it)
+                    m_lights.update(m_lights.indexOfIp(it.key()), [](Light &l) { l.reachable = false; });
+                m_unconfirmed.clear();
+                emit allSettled();
+            }
+        });
+    });
+
+    m_refreshEnd.setSingleShot(true);
+    connect(&m_refreshEnd, &QTimer::timeout, this, [this] {
+        for (const QString &mac : std::as_const(m_awaiting))
+            m_lights.update(m_lights.indexOfMac(mac), [](Light &l) { l.reachable = false; });
+        m_awaiting.clear();
+    });
+
+    loadSaved();
+}
+
+QVariantList Backend::whiteScenes() const {
+    QVariantList scenes;
+    for (int scene = 1; scene <= 32; ++scene)
+        if (wiz::isWhiteScene(scene))
+            scenes << scene;
+    return scenes;
+}
+
+int Backend::probeKnown() {
+    const QByteArray ask = wiz::request("getPilot");
+    for (const QString &ip : std::as_const(m_savedIps))
+        send(ip, ask);
+    return int(m_savedIps.size());
+}
+
+void Backend::scan() {
+    if (m_problem == "socket")
+        return;
+    QList<QHostAddress> targets = sweepTargets();
+    if (targets.isEmpty()) {
+        setProblem("network");
+        return;
+    }
+    setProblem({});
+    // The addresses lights had last time go first, so they show at once.
+    QList<QHostAddress> first;
+    for (const QString &ip : std::as_const(m_savedIps))
+        first << QHostAddress(ip);
+    for (const Light &light : m_lights.lights())
+        first << QHostAddress(light.ip);
+    m_pendingSweep = first + targets;
+    setScanning(true);
+    m_scanEnd.stop();
+    sendNextBatch();
+    m_sweepTimer.start();
+}
+
+QList<QHostAddress> Backend::sweepTargets() const {
+    if (!m_scanTargets.isEmpty())
+        return m_scanTargets;
+    QList<QHostAddress> targets;
+    for (const QNetworkInterface &interface : QNetworkInterface::allInterfaces()) {
+        const auto flags = interface.flags();
+        if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning)
+            || (flags & QNetworkInterface::IsLoopBack) || interface.type() == QNetworkInterface::Virtual)
+            continue;
+        for (const QNetworkAddressEntry &entry : interface.addressEntries()) {
+            const QHostAddress own = entry.ip();
+            const int prefix = entry.prefixLength();
+            // Larger networks than a /22 would take too long to sweep; the
+            // broadcast still reaches them where the firewall allows.
+            if (own.protocol() != QAbstractSocket::IPv4Protocol || prefix < 22 || prefix > 30)
+                continue;
+            if (!entry.broadcast().isNull())
+                targets << entry.broadcast();
+            const quint32 mask = prefix == 0 ? 0 : ~quint32(0) << (32 - prefix);
+            const quint32 network = own.toIPv4Address() & mask;
+            const quint32 last = network | ~mask;
+            for (quint32 address = network + 1; address < last; ++address)
+                if (address != own.toIPv4Address())
+                    targets << QHostAddress(address);
+        }
+    }
+    return targets;
+}
+
+void Backend::sendNextBatch() {
+    const QByteArray ask = wiz::request("getPilot");
+    for (int i = 0; i < SweepBatch && !m_pendingSweep.isEmpty(); ++i) {
+        const QHostAddress target = m_pendingSweep.takeFirst();
+        m_sweepSocket.writeDatagram(ask, target, m_port);
+    }
+    if (m_pendingSweep.isEmpty()) {
+        m_sweepTimer.stop();
+        m_scanEnd.start(ScanListenMs);
+    }
+}
+
+void Backend::refresh() {
+    if (m_problem == "socket")
+        return;
+    const QByteArray ask = wiz::request("getPilot");
+    for (const Light &light : m_lights.lights()) {
+        m_awaiting.insert(light.mac);
+        send(light.ip, ask);
+    }
+    m_refreshEnd.start(RefreshTimeoutMs);
+}
+
+void Backend::read(QUdpSocket *socket) {
+    while (socket->hasPendingDatagrams()) {
+        const QNetworkDatagram datagram = socket->receiveDatagram();
+        const QJsonDocument document = QJsonDocument::fromJson(datagram.data());
+        if (document.isObject())
+            handle(datagram.senderAddress(), document.object());
+    }
+}
+
+void Backend::handle(const QHostAddress &from, const QJsonObject &message) {
+    const QString method = message.value("method").toString();
+    const QJsonObject result = message.value("result").toObject();
+    // An IPv4 address can arrive mapped into IPv6 (::ffff:192.168.1.5).
+    bool ok = false;
+    const QString ip = QHostAddress(from.toIPv4Address(&ok)).toString();
+    if (!ok)
+        return;
+
+    if (method == "getPilot") {
+        const wiz::Pilot pilot = wiz::parsePilot(result);
+        if (!pilot.valid || pilot.mac.isEmpty())
+            return;
+        m_awaiting.remove(pilot.mac);
+        int row = m_lights.indexOfMac(pilot.mac);
+        const bool isNew = row < 0;
+        if (isNew) {
+            Light light;
+            light.mac = pilot.mac;
+            light.ip = ip;
+            light.name = m_savedNames.value(pilot.mac);
+            row = m_lights.add(light);
+        }
+        // Changes the user has queued but not yet sent are what the bulb is
+        // about to show, so they win over what it reports now.
+        if (!m_outgoing.contains(ip)) m_lights.update(row, [&](Light &l) {
+            l.ip = ip;
+            l.on = pilot.on;
+            l.brightness = pilot.brightness;
+            l.color = pilot.color;
+            if (pilot.temperature > 0)
+                l.temperature = pilot.temperature;
+            l.scene = pilot.scene;
+            l.reachable = true;
+        });
+        // Until the light says what it is, every answer asks again.
+        if (m_lights.lights().at(row).module.isEmpty())
+            send(ip, wiz::request("getSystemConfig"));
+        emit lightAnswered();
+        if (isNew) {
+            if (m_savedIps.value(pilot.mac) != ip) {
+                m_savedIps[pilot.mac] = ip;
+                save();
+            }
+        }
+    } else if (method == "setPilot") {
+        if (m_unconfirmed.remove(ip) && m_unconfirmed.isEmpty()) {
+            m_resendTimer.stop();
+            emit allSettled();
+        }
+    } else if (method == "getSystemConfig") {
+        const int row = m_lights.indexOfMac(result.value("mac").toString());
+        const QString module = result.value("moduleName").toString();
+        m_lights.update(row, [&](Light &l) { l.module = module; });
+    }
+}
+
+void Backend::send(const QString &ip, const QByteArray &datagram) {
+    m_socket.writeDatagram(datagram, QHostAddress(ip), m_port);
+}
+
+QList<int> Backend::rows(int row) const {
+    QList<int> all;
+    if (row >= 0) {
+        if (row < m_lights.count())
+            all << row;
+        return all;
+    }
+    for (int i = 0; i < m_lights.count(); ++i)
+        all << i;
+    return all;
+}
+
+void Backend::queue(int row, const QJsonObject &params) {
+    QJsonObject &pending = m_outgoing[m_lights.lights().at(row).ip];
+    // A color, a white and a scene replace one another.
+    if (params.contains("r") || params.contains("temp") || params.contains("sceneId"))
+        for (const char *key : {"r", "g", "b", "temp", "sceneId"})
+            pending.remove(key);
+    for (auto it = params.begin(); it != params.end(); ++it)
+        pending.insert(it.key(), it.value());
+    if (!m_flushTimer.isActive())
+        m_flushTimer.start();
+}
+
+void Backend::flush() {
+    for (auto it = m_outgoing.begin(); it != m_outgoing.end(); ++it) {
+        const QByteArray datagram = wiz::request("setPilot", it.value());
+        send(it.key(), datagram);
+        m_unconfirmed[it.key()] = datagram;
+    }
+    m_outgoing.clear();
+    if (!m_unconfirmed.isEmpty())
+        m_resendTimer.start();
+}
+
+void Backend::setPower(int row, bool on) {
+    for (int r : rows(row)) {
+        m_lights.update(r, [&](Light &l) { l.on = on; });
+        queue(r, {{"state", on}});
+    }
+}
+
+void Backend::togglePower(int row) {
+    setPower(row, row < 0 ? !m_lights.anyOn() : row < m_lights.count() && !m_lights.lights().at(row).on);
+}
+
+void Backend::setBrightness(int row, int brightness) {
+    brightness = qBound(10, brightness, 100);
+    for (int r : rows(row)) {
+        // Dimming a light that is off turns it on, as the WiZ app does.
+        m_lights.update(r, [&](Light &l) {
+            l.brightness = brightness;
+            l.on = true;
+        });
+        queue(r, {{"state", true}, {"dimming", brightness}});
+    }
+}
+
+void Backend::stepBrightness(int row, int step) {
+    const int now = row < 0 ? m_lights.brightness() : row < m_lights.count() ? m_lights.lights().at(row).brightness : 100;
+    setBrightness(row, now + step);
+}
+
+void Backend::setTemperature(int row, int kelvin) {
+    for (int r : rows(row)) {
+        const Light &light = m_lights.lights().at(r);
+        if (!light.hasTemperature() && !light.module.isEmpty())
+            continue;
+        // White-only bulbs start at 2700 K, color bulbs at 2200 K.
+        const int k = qBound(light.hasColor() ? 2200 : 2700, kelvin, 6500);
+        m_lights.update(r, [&](Light &l) {
+            l.temperature = k;
+            l.color = QColor();
+            l.scene = 0;
+            l.on = true;
+        });
+        queue(r, {{"state", true}, {"temp", k}});
+    }
+}
+
+void Backend::setColor(int row, const QColor &color) {
+    const QColor rgb = color.toRgb();
+    for (int r : rows(row)) {
+        if (!m_lights.lights().at(r).hasColor())
+            continue;
+        m_lights.update(r, [&](Light &l) {
+            l.color = rgb;
+            l.scene = 0;
+            l.on = true;
+        });
+        queue(r, {{"state", true}, {"r", rgb.red()}, {"g", rgb.green()}, {"b", rgb.blue()}});
+    }
+}
+
+void Backend::setScene(int row, int scene) {
+    for (int r : rows(row)) {
+        const Light &light = m_lights.lights().at(r);
+        if (!light.hasColor() && !wiz::isWhiteScene(scene))
+            continue;
+        m_lights.update(r, [&](Light &l) {
+            l.scene = scene;
+            l.color = QColor();
+            l.on = true;
+        });
+        queue(r, {{"state", true}, {"sceneId", scene}});
+    }
+}
+
+void Backend::rename(int row, const QString &name) {
+    if (row < 0 || row >= m_lights.count())
+        return;
+    const QString trimmed = name.trimmed();
+    m_lights.update(row, [&](Light &l) { l.name = trimmed; });
+    const QString mac = m_lights.lights().at(row).mac;
+    if (trimmed.isEmpty())
+        m_savedNames.remove(mac);
+    else
+        m_savedNames[mac] = trimmed;
+    save();
+}
+
+void Backend::setScanning(bool scanning) {
+    if (m_scanning == scanning)
+        return;
+    m_scanning = scanning;
+    emit scanningChanged();
+}
+
+void Backend::setProblem(const QString &problem) {
+    if (m_problem == problem)
+        return;
+    m_problem = problem;
+    emit problemChanged();
+}
+
+void Backend::loadSaved() {
+    QFile file(m_configFile);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject lights = QJsonDocument::fromJson(file.readAll()).object().value("lights").toObject();
+    for (auto it = lights.begin(); it != lights.end(); ++it) {
+        const QJsonObject light = it.value().toObject();
+        if (const QString name = light.value("name").toString(); !name.isEmpty())
+            m_savedNames[it.key()] = name;
+        if (const QString ip = light.value("ip").toString(); !ip.isEmpty())
+            m_savedIps[it.key()] = ip;
+    }
+}
+
+void Backend::save() const {
+    QJsonObject lights;
+    for (auto it = m_savedIps.begin(); it != m_savedIps.end(); ++it)
+        lights[it.key()] = QJsonObject{{"ip", it.value()}};
+    for (auto it = m_savedNames.begin(); it != m_savedNames.end(); ++it) {
+        QJsonObject light = lights.value(it.key()).toObject();
+        light["name"] = it.value();
+        lights[it.key()] = light;
+    }
+    QDir().mkpath(QFileInfo(m_configFile).absolutePath());
+    QSaveFile file(m_configFile);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.write(QJsonDocument(QJsonObject{{"lights", lights}}).toJson());
+    file.commit();
+}

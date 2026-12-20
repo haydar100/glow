@@ -1,0 +1,103 @@
+#pragma once
+
+#include <QColor>
+#include <QHash>
+#include <QHostAddress>
+#include <QJsonObject>
+#include <QObject>
+#include <QSet>
+#include <QTimer>
+#include <QUdpSocket>
+
+#include "lightmodel.h"
+
+// Finds the WiZ bulbs on the local network and drives them. Every action
+// takes a row in `lights`, or -1 for all of them.
+class Backend : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(LightModel *lights READ lights CONSTANT)
+    Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
+    // "" when all is well, "network" with no local network to scan, "socket"
+    // when no UDP socket could be opened.
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    // The scenes a white-only light can run.
+    Q_PROPERTY(QVariantList whiteScenes READ whiteScenes CONSTANT)
+
+public:
+    // Tests pass a temp folder for the saved names and a port of their own.
+    explicit Backend(const QString &configDirectory = {}, quint16 port = 0, QObject *parent = nullptr);
+
+    LightModel *lights() { return &m_lights; }
+    bool scanning() const { return m_scanning; }
+    QString problem() const { return m_problem; }
+    QVariantList whiteScenes() const;
+
+    // Replaces the addresses a scan asks, which are otherwise every host on
+    // each local IPv4 network.
+    void setScanTargets(const QList<QHostAddress> &targets) { m_scanTargets = targets; }
+
+    Q_INVOKABLE void scan();
+    // Asks only the addresses the lights had last time; returns how many.
+    int probeKnown();
+    // Sends what is queued now rather than a moment later.
+    void flushNow() { m_flushTimer.stop(); flush(); }
+    // Whether every change sent has been confirmed by its light.
+    bool settled() const { return m_unconfirmed.isEmpty(); }
+    // Asks every known light how it is now; lights that don't answer are
+    // shown as not responding.
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void setPower(int row, bool on);
+    Q_INVOKABLE void togglePower(int row);
+    Q_INVOKABLE void setBrightness(int row, int brightness);
+    Q_INVOKABLE void stepBrightness(int row, int step);
+    Q_INVOKABLE void setTemperature(int row, int kelvin);
+    Q_INVOKABLE void setColor(int row, const QColor &color);
+    Q_INVOKABLE void setScene(int row, int scene);
+    Q_INVOKABLE void rename(int row, const QString &name);
+
+signals:
+    void scanningChanged();
+    // A light answered a getPilot (and so is in `lights`, up to date).
+    void lightAnswered();
+    // The last unconfirmed change has been confirmed.
+    void allSettled();
+    void problemChanged();
+
+private:
+    void read(QUdpSocket *socket);
+    void handle(const QHostAddress &from, const QJsonObject &message);
+    void send(const QString &ip, const QByteArray &datagram);
+    // Collects the changes for each light and sends them as one setPilot a
+    // moment later, so dragging a slider doesn't flood the bulbs.
+    void queue(int row, const QJsonObject &params);
+    void flush();
+    QList<int> rows(int row) const;
+    QList<QHostAddress> sweepTargets() const;
+    void sendNextBatch();
+    void setScanning(bool scanning);
+    void setProblem(const QString &problem);
+    void loadSaved();
+    void save() const;
+
+    QString m_configFile;
+    quint16 m_port;
+    QUdpSocket m_socket;
+    QUdpSocket m_sweepSocket;
+    LightModel m_lights;
+    QList<QHostAddress> m_scanTargets;
+    QList<QHostAddress> m_pendingSweep;
+    QTimer m_sweepTimer;
+    QTimer m_scanEnd;
+    bool m_scanning = false;
+    QString m_problem;
+    QHash<QString, QJsonObject> m_outgoing;  // by IP
+    QTimer m_flushTimer;
+    QSet<QString> m_awaiting;  // MACs asked in a refresh that haven't answered
+    QTimer m_refreshEnd;
+    QHash<QString, QString> m_savedNames;  // by MAC
+    QHash<QString, QString> m_savedIps;    // by MAC
+    // Changes sent and not yet confirmed, by IP, to send once more if the
+    // datagram was lost.
+    QHash<QString, QByteArray> m_unconfirmed;
+    QTimer m_resendTimer;
+};
