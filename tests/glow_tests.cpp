@@ -232,6 +232,15 @@ struct Home {
     }
     bool restart() {
         backend = std::make_unique<Backend>(config.path(), color->port());
+        // The lights are listed in the order they answer, so on a first scan
+        // the color one is found alone before the white one is asked: the
+        // order is the same on every run, however the two would race.
+        if (backend->lights()->count() == 0 && backend->circadianCount() == 0 && !QFile::exists(config.filePath("lights.json"))) {
+            backend->setScanTargets({QHostAddress("127.0.0.1")});
+            backend->scan();
+            if (!QTest::qWaitFor([&] { return backend->lights()->count() == 1; }))
+                return false;
+        }
         backend->setScanTargets({QHostAddress("127.0.0.1"), QHostAddress("127.0.0.2"), QHostAddress("127.0.0.3")});
         backend->scan();
         return QTest::qWaitFor([&] {
