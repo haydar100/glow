@@ -78,6 +78,10 @@ cp -r omarchy-plugin/haydar100.glow ~/.config/omarchy/plugins/
 omarchy bar put haydar100.glow --section right
 ```
 
+`omarchy-shell shell toggle haydar100.glow` opens its card, for a key binding.
+After updating the widget's files, restart the shell (`omarchy-restart-shell`):
+Quickshell keeps its first copy of a plugin outside its own folder.
+
 ## Windows 11
 
 Glow runs on Windows 11 as well: download `glow-windows-x64.zip` from the

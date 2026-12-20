@@ -38,6 +38,10 @@ BarWidget {
     return n
   }
 
+  // The shape the shell's summon and toggle look for, so
+  // `omarchy-shell shell toggle haydar100.glow` opens the card from a key.
+  readonly property bool opened: popupOpen
+  function open() { popupOpen = true }
   function close() { popupOpen = false }
 
   function glow(args) {
