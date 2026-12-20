@@ -2,8 +2,11 @@
 Type=Application
 Name=Glow
 Comment=Control your WiZ lights
-Comment[da]=Styr dine WiZ-lamper
+Comment[nl]=Bedien je WiZ-lampen
+Comment[tr]=WiZ lambalarınızı kontrol edin
 Keywords=wiz;light;lamp;bulb;smart;
+Keywords[nl]=wiz;lamp;licht;slim;
+Keywords[tr]=wiz;lamba;ışık;akıllı;
 Exec=glow
 Icon=glow
 Terminal=false

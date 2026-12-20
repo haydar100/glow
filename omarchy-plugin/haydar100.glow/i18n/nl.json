@@ -1,0 +1,21 @@
+{
+  "tooltip.on": {
+    "one": "%1 van %2 lampen aan",
+    "other": "%1 van %2 lampen aan"
+  },
+  "tooltip.off": "Lampen uit",
+  "tooltip.hint": "Klik om aan of uit te zetten, rechtsklik voor elke lamp",
+  "tooltip.missing": "Glow is niet geïnstalleerd",
+  "tooltip.error": "Kon de lampen niet bereiken",
+  "popup.title": "Lampen",
+  "popup.all": "Alle lampen",
+  "popup.open": "Glow openen",
+  "popup.none": "Geen lampen gevonden",
+  "popup.notResponding": "Reageert niet",
+  "light.color": "Kleurenlamp %1",
+  "light.white": "Witte lamp %1",
+  "light.plain": "Lamp %1",
+  "popup.circadian": "Dagritme",
+  "popup.circadianHint": "Warm 's nachts, koel overdag",
+  "popup.circadianLevel": "Dagritme · %1 %"
+}

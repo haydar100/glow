@@ -1,0 +1,21 @@
+{
+  "tooltip.on": {
+    "one": "%2 lambadan %1 tanesi açık",
+    "other": "%2 lambadan %1 tanesi açık"
+  },
+  "tooltip.off": "Lambalar kapalı",
+  "tooltip.hint": "Açmak veya kapatmak için tıklayın, her lamba için sağ tıklayın",
+  "tooltip.missing": "Glow yüklü değil",
+  "tooltip.error": "Lambalara ulaşılamadı",
+  "popup.title": "Lambalar",
+  "popup.all": "Tüm lambalar",
+  "popup.open": "Glow'u aç",
+  "popup.none": "Lamba bulunamadı",
+  "popup.notResponding": "Yanıt vermiyor",
+  "light.color": "Renkli lamba %1",
+  "light.white": "Beyaz lamba %1",
+  "light.plain": "Lamba %1",
+  "popup.circadian": "Sirkadiyen ritim",
+  "popup.circadianHint": "Geceleri sıcak, gündüzleri soğuk",
+  "popup.circadianLevel": "Sirkadiyen · %%1"
+}
