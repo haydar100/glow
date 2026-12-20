@@ -449,6 +449,100 @@ private slots:
         }
     }
 
+    void followsTheUsersHours() {
+        circadian::Schedule schedule;
+        schedule.ownHours = true;
+        schedule.week = {QTime(7, 0), QTime(23, 0)};
+        const circadian::Sun sun;  // ignored with hours of one's own
+        const QDate friday(2026, 3, 20);
+        const auto at = [&](const QDate &date, QTime time) {
+            return circadian::stepOn(QDateTime(date, time), schedule, sun);
+        };
+        // Night until the day starts, full day in the middle, and night again
+        // once it starts, with a warm evening before.
+        QCOMPARE(at(friday, QTime(6, 30)).kelvin, 2200);
+        QCOMPARE(at(friday, QTime(6, 30)).brightness, 40);
+        QVERIFY(at(friday, QTime(7, 30)).kelvin > 2200);
+        // Midway between an hour after the day starts and three and a half
+        // hours before night, as noon sits between sunrise and sunset.
+        QCOMPARE(at(friday, QTime(13, 45)).kelvin, 5500);
+        QCOMPARE(at(friday, QTime(13, 45)).brightness, 100);
+        const circadian::Step evening = at(friday, QTime(21, 0));
+        QVERIFY(evening.kelvin > 2200 && evening.kelvin < 4000);
+        QCOMPARE(at(friday, QTime(23, 0)).kelvin, 2200);
+        QCOMPARE(at(friday, QTime(23, 0)).brightness, 40);
+
+        // A night owl's night starts after midnight, and the hour past
+        // midnight still belongs to the evening before.
+        schedule.week = {QTime(9, 30), QTime(1, 30)};
+        // (The last hour before night is already at its warmest white, and
+        // still dimming.)
+        QVERIFY(at(friday, QTime(0, 30)).brightness > 40);
+        QVERIFY(at(friday.addDays(-1), QTime(23, 30)).kelvin > 2200);
+        QCOMPARE(at(friday, QTime(2, 0)).brightness, 40);
+        QCOMPARE(at(friday, QTime(9, 0)).kelvin, 2200);
+        QCOMPARE(at(friday, QTime(16, 0)).kelvin, 5500);
+
+        // Weekends keep hours of their own: Saturday sleeps in, and Friday's
+        // night is still the weekday's.
+        schedule.week = {QTime(6, 0), QTime(22, 0)};
+        schedule.weekendHours = true;
+        schedule.weekend = {QTime(9, 0), QTime(0, 30)};
+        const QDate saturday = friday.addDays(1);
+        QVERIFY(at(friday, QTime(7, 30)).kelvin > 2200);
+        QCOMPARE(at(saturday, QTime(7, 30)).kelvin, 2200);
+        QCOMPARE(at(saturday, QTime(0, 15)).brightness, 40);
+        QVERIFY(at(saturday, QTime(22, 0)).kelvin > 2200);
+        QVERIFY(at(saturday.addDays(1), QTime(0, 15)).brightness > 40);
+        QCOMPARE(at(saturday.addDays(2), QTime(7, 30)), at(friday, QTime(7, 30)));
+
+        // Without hours of its own, it follows the sun as before.
+        schedule.ownHours = false;
+        QCOMPARE(at(friday, QTime(6, 30)), circadian::stepAt(QTime(6, 30), sun));
+    }
+
+    void changingTheHoursMovesTheLights() {
+        Home home;
+        QVERIFY(home.start());
+        Backend &backend = *home.backend;
+        QDateTime now(QDate(2026, 3, 20), QTime(20, 0));
+        backend.setClock([&] { return now; });
+        backend.setLocation({});  // 7:00 to 19:00: night comes at 22:30
+        backend.setCircadian(home.row("aa0000000001"), true);
+        QTRY_COMPARE(home.color->sent.size(), 1);
+        const int bySun = home.color->sent[0].value("temp").toInt();
+        QVERIFY(bySun < 4000);
+
+        // Hours that run late keep eight in the evening cool and bright,
+        // where the sun had already made it warm.
+        QVERIFY(backend.setHours(false, 9 * 60, 90));
+        backend.setOwnHours(true);
+        QTRY_COMPARE(home.color->sent.size(), 2);
+        QVERIFY(home.color->sent[1].value("temp").toInt() > bySun + 1000);
+        QCOMPARE(home.color->sent[1].value("dimming").toInt(), 100);
+        QVERIFY(home.light("aa0000000001").circadian);
+
+        // A day too short or too long changes nothing.
+        QVERIFY(!backend.setHours(false, 9 * 60, 12 * 60));
+        QVERIFY(!backend.setHours(false, 6 * 60, 3 * 60));
+        QCOMPARE(backend.dayStart(), 9 * 60);
+        QCOMPARE(backend.nightStart(), 90);
+        QVERIFY(backend.validHours(23 * 60, 9 * 60));
+
+        // Remembered, weekends included.
+        backend.setWeekendHours(true);
+        QVERIFY(backend.setHours(true, 10 * 60, 2 * 60));
+        QTest::qWait(600);
+        QVERIFY(home.restart());
+        Backend &again = *home.backend;
+        QVERIFY(again.ownHours());
+        QVERIFY(again.weekendHours());
+        QCOMPARE(again.dayStart(), 9 * 60);
+        QCOMPARE(again.nightStart(), 90);
+        QCOMPARE(again.weekendDayStart(), 10 * 60);
+        QCOMPARE(again.weekendNightStart(), 2 * 60);
+    }
+
     void changingTheWhitesMovesTheLights() {
         Home home;
         QVERIFY(home.start());
@@ -954,6 +1048,30 @@ private slots:
         // A goes back to all of them.
         QTest::keyClick(window, Qt::Key_A);
         QCOMPARE(window->property("selected").toInt(), -1);
+
+        // R starts the rhythm; My hours shows the times, and + moves the
+        // day's start on by a quarter of an hour.
+        QTest::keyClick(window, Qt::Key_R);
+        QTRY_VERIFY(backend.lights()->allCircadian());
+        const auto clickOn = [&](const QString &name) {
+            QQuickItem *target = item(window->contentItem(), name);
+            QVERIFY2(target && target->isVisible(), qPrintable(name));
+            QTest::mouseClick(window, Qt::LeftButton, {},
+                              target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint());
+        };
+        QVERIFY(!item(window->contentItem(), "dayStart")->isVisible());
+        clickOn("timingHours");
+        QVERIFY(backend.ownHours());
+        QTRY_VERIFY(item(window->contentItem(), "dayStart")->isVisible());
+        QCOMPARE(item(window->contentItem(), "dayStartTime")->property("text").toString(), backend.timeText(7 * 60));
+        clickOn("dayStartLater");
+        QCOMPARE(backend.dayStart(), 7 * 60 + 15);
+        QCOMPARE(item(window->contentItem(), "dayStartTime")->property("text").toString(), backend.timeText(7 * 60 + 15));
+        QVERIFY(!item(window->contentItem(), "weekendDayStart")->isVisible());
+        backend.setWeekendHours(true);
+        QTRY_VERIFY(item(window->contentItem(), "weekendDayStart")->isVisible());
+        clickOn("timingSun");
+        QVERIFY(!backend.ownHours());
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');

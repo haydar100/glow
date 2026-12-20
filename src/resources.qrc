@@ -4,6 +4,7 @@
         <file alias="LightRow.qml">LightRow.qml</file>
         <file alias="ColorField.qml">ColorField.qml</file>
         <file alias="KelvinSlider.qml">KelvinSlider.qml</file>
+        <file alias="TimeStepper.qml">TimeStepper.qml</file>
         <file alias="refresh.svg">refresh.svg</file>
         <file alias="zones.tab">../share/zones.tab</file>
         <file alias="tray/on-16.png">../share/tray/on-16.png</file>

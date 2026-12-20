@@ -95,13 +95,15 @@ Sun sunOn(const QDate &date, const Location &where, const QTimeZone &zone) {
     return sun;
 }
 
-Step stepAt(const QTime &time, const Sun &sun, const Range &range) {
-    const double rise = minutesOf(sun.sunrise);
-    const double set = minutesOf(sun.sunset);
+namespace {
+
+// The day's shape, between a rise and a set given in minutes after midnight
+// (the set may pass the next one), at a moment in the same minutes.
+Step stepBetween(double now, double rise, double set, const Range &range) {
     const double noon = (rise + set) / 2;
-    // The day's shape, as (minute, share of the way from the night's white to
-    // the day's, brightness): night until an hour before sunrise, daylight
-    // building to noon, a long warm evening after sunset, and night again.
+    // As (minute, share of the way from the night's white to the day's,
+    // brightness): night until an hour before sunrise, daylight building to
+    // noon, a long warm evening after sunset, and night again.
     struct Key {
         double minute;
         double kelvin;
@@ -117,7 +119,6 @@ Step stepAt(const QTime &time, const Sun &sun, const Range &range) {
     for (int i = 1; i < keys.size(); ++i)
         keys[i].minute = std::max(keys[i].minute, keys[i - 1].minute + 1);
 
-    const double now = minutesOf(time) + time.second() / 60.0;
     Step step{range.night, 40};
     if (now <= keys.first().minute || now >= keys.last().minute)
         return step;  // night
@@ -132,6 +133,40 @@ Step stepAt(const QTime &time, const Sun &sun, const Range &range) {
         break;
     }
     return step;
+}
+
+// The minute the user's night starts, after the day's start: past midnight
+// when it is the earlier time of the two.
+double nightMinute(const Hours &hours) {
+    const double day = minutesOf(hours.dayStart);
+    double night = minutesOf(hours.nightStart);
+    if (night <= day)
+        night += 24 * 60;
+    return night;
+}
+
+} // namespace
+
+Step stepAt(const QTime &time, const Sun &sun, const Range &range) {
+    return stepBetween(minutesOf(time) + time.second() / 60.0, minutesOf(sun.sunrise), minutesOf(sun.sunset), range);
+}
+
+Step stepAt(double minute, const Hours &hours, const Range &range) {
+    // The same shape as the sun's: the warm-up starts an hour before its
+    // sunrise, and full night comes three and a half hours after its sunset.
+    return stepBetween(minute, minutesOf(hours.dayStart) + 60, nightMinute(hours) - 210, range);
+}
+
+Step stepOn(const QDateTime &when, const Schedule &schedule, const Sun &sun, const Range &range) {
+    const QTime time = when.time();
+    if (!schedule.ownHours)
+        return stepAt(time, sun, range);
+    const double minute = minutesOf(time) + time.second() / 60.0;
+    // Before the day starts, the evening before may not be over yet.
+    const Hours &yesterday = schedule.hoursOn(when.date().addDays(-1));
+    if (minute + 24 * 60 < nightMinute(yesterday))
+        return stepAt(minute + 24 * 60, yesterday, range);
+    return stepAt(minute, schedule.hoursOn(when.date()), range);
 }
 
 } // namespace circadian

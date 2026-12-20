@@ -36,6 +36,14 @@ class Backend : public QObject {
     // The rhythm's warmest white, at night, and its coolest, around noon.
     Q_PROPERTY(int nightKelvin READ nightKelvin WRITE setNightKelvin NOTIFY circadianChanged)
     Q_PROPERTY(int dayKelvin READ dayKelvin WRITE setDayKelvin NOTIFY circadianChanged)
+    // When the rhythm's day happens: by the sun, or by the user's own hours
+    // (in minutes after midnight), with other hours at weekends if they like.
+    Q_PROPERTY(bool ownHours READ ownHours WRITE setOwnHours NOTIFY circadianChanged)
+    Q_PROPERTY(bool weekendHours READ weekendHours WRITE setWeekendHours NOTIFY circadianChanged)
+    Q_PROPERTY(int dayStart READ dayStart NOTIFY circadianChanged)
+    Q_PROPERTY(int nightStart READ nightStart NOTIFY circadianChanged)
+    Q_PROPERTY(int weekendDayStart READ weekendDayStart NOTIFY circadianChanged)
+    Q_PROPERTY(int weekendNightStart READ weekendNightStart NOTIFY circadianChanged)
 
 public:
     // Tests pass a temp folder for the saved names and a port of their own.
@@ -55,6 +63,24 @@ public:
     int dayKelvin() const { return m_range.day; }
     void setNightKelvin(int kelvin);
     void setDayKelvin(int kelvin);
+    bool ownHours() const { return m_schedule.ownHours; }
+    void setOwnHours(bool own);
+    bool weekendHours() const { return m_schedule.weekendHours; }
+    void setWeekendHours(bool own);
+    int dayStart() const { return minutes(m_schedule.week.dayStart); }
+    int nightStart() const { return minutes(m_schedule.week.nightStart); }
+    int weekendDayStart() const { return minutes(m_schedule.weekend.dayStart); }
+    int weekendNightStart() const { return minutes(m_schedule.weekend.nightStart); }
+
+    // Sets the weekday or weekend hours, in minutes after midnight (either
+    // may pass it, and is taken round the clock). Hours that leave too short
+    // or too long a day change nothing and answer false.
+    Q_INVOKABLE bool setHours(bool weekend, int dayStart, int nightStart);
+    Q_INVOKABLE bool validHours(int dayStart, int nightStart) const;
+    // A time of day, in minutes after midnight, as the language writes it.
+    // QML passes translator.language too, only so a binding writes it again
+    // when the language changes.
+    Q_INVOKABLE QString timeText(int minutes, const QString &language = {}) const;
 
     // Tests set the time and place; otherwise the clock and the system time
     // zone's main city.
@@ -158,6 +184,9 @@ private:
     std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTime(); };
     circadian::Location m_location;
     circadian::Range m_range;
+    circadian::Schedule m_schedule;
+    static int minutes(const QTime &time) { return time.hour() * 60 + time.minute(); }
+    void rhythmChanged();
     // Dragging a slider saves once it rests, not at every step.
     QTimer m_saveTimer;
     std::function<void(bool)> m_scheduler;

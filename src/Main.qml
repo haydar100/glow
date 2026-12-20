@@ -343,7 +343,7 @@ ApplicationWindow {
                                     wrapMode: Text.Wrap
                                     color: theme.colors.muted
                                     text: win.curCircadian
-                                        ? qsTr("Following the sun: %1 K at %2 now").arg(Number(backend.circadianKelvin).toLocaleString(Qt.locale(), 'f', 0)).arg(win.percent(backend.circadianBrightness))
+                                        ? (backend.ownHours ? qsTr("Following your hours: %1 K at %2 now") : qsTr("Following the sun: %1 K at %2 now")).arg(Number(backend.circadianKelvin).toLocaleString(Qt.locale(), 'f', 0)).arg(win.percent(backend.circadianBrightness))
                                         : qsTr("Warm and dim at night, cool and bright by day, following the sun")
                                 }
                             }
@@ -387,12 +387,145 @@ ApplicationWindow {
                                 color: theme.foreground
                             }
                         }
-                        Label {
+                        // When the day happens: by the sun, or by the
+                        // user's own hours.
+                        RowLayout {
                             Layout.fillWidth: true
+                            Layout.topMargin: 6
                             visible: win.curCircadian
-                            color: theme.colors.muted
-                            font.pixelSize: 12
-                            text: qsTr("Sunrise %1 · Sunset %2").arg(backend.sunrise).arg(backend.sunset)
+                            spacing: 4
+                            Repeater {
+                                model: [
+                                    { label: qsTr("Sun"), own: false, name: "timingSun" },
+                                    { label: qsTr("My hours"), own: true, name: "timingHours" }
+                                ]
+                                delegate: Button {
+                                    id: timingButton
+                                    required property var modelData
+                                    objectName: modelData.name
+                                    text: modelData.label
+                                    checkable: true
+                                    checked: backend.ownHours === modelData.own
+                                    highlighted: checked
+                                    flat: !checked
+                                    focusPolicy: Qt.NoFocus
+                                    topInset: 0
+                                    bottomInset: 0
+                                    Layout.preferredHeight: 30
+                                    Material.roundedScale: theme.radius
+                                    onClicked: backend.ownHours = modelData.own
+                                    contentItem: Label {
+                                        text: timingButton.text
+                                        font.pixelSize: 13
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                visible: !backend.ownHours
+                                elide: Text.ElideRight
+                                color: theme.colors.muted
+                                font.pixelSize: 12
+                                text: qsTr("Sunrise %1 · Sunset %2").arg(backend.sunrise).arg(backend.sunset)
+                            }
+                            Item { Layout.fillWidth: true; visible: backend.ownHours }
+                            ToolButton {
+                                objectName: "hoursMenuButton"
+                                visible: backend.ownHours
+                                text: qsTr("Presets")
+                                Layout.preferredHeight: 30
+                                topInset: 0
+                                bottomInset: 0
+                                focusPolicy: Qt.NoFocus
+                                Material.roundedScale: theme.radius
+                                onClicked: hoursMenu.popup()
+
+                                Menu {
+                                    id: hoursMenu
+                                    objectName: "hoursMenu"
+                                    Repeater {
+                                        model: [
+                                            { label: qsTr("Early bird"), day: 6 * 60, night: 21 * 60 + 30 },
+                                            { label: qsTr("Office hours"), day: 7 * 60, night: 23 * 60 },
+                                            { label: qsTr("Night owl"), day: 9 * 60 + 30, night: 90 }
+                                        ]
+                                        delegate: MenuItem {
+                                            required property var modelData
+                                            text: qsTr("%1 · %2 to %3").arg(modelData.label).arg(backend.timeText(modelData.day, translator.language)).arg(backend.timeText(modelData.night, translator.language))
+                                            onTriggered: backend.setHours(false, modelData.day, modelData.night)
+                                        }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        objectName: "weekendHours"
+                                        text: qsTr("Other hours at weekends")
+                                        checkable: true
+                                        checked: backend.weekendHours
+                                        onTriggered: backend.weekendHours = checked
+                                    }
+                                }
+                            }
+                        }
+
+                        // The user's hours: weekdays, and weekends if they
+                        // differ. A night that starts after midnight belongs
+                        // to the evening before.
+                        GridLayout {
+                            Layout.fillWidth: true
+                            visible: win.curCircadian && backend.ownHours
+                            columns: 3
+                            columnSpacing: 20
+                            rowSpacing: 0
+
+                            Label {
+                                visible: backend.weekendHours
+                                text: qsTr("Weekdays")
+                                font.bold: true
+                            }
+                            TimeStepper {
+                                objectName: "dayStart"
+                                Layout.columnSpan: backend.weekendHours ? 1 : 2
+                                label: qsTr("Day starts")
+                                minutes: backend.dayStart
+                                canEarlier: backend.validHours(backend.dayStart - step, backend.nightStart)
+                                canLater: backend.validHours(backend.dayStart + step, backend.nightStart)
+                                onStepped: minutes => backend.setHours(false, minutes, backend.nightStart)
+                            }
+                            TimeStepper {
+                                objectName: "nightStart"
+                                label: qsTr("Night starts")
+                                minutes: backend.nightStart
+                                canEarlier: backend.validHours(backend.dayStart, backend.nightStart - step)
+                                canLater: backend.validHours(backend.dayStart, backend.nightStart + step)
+                                onStepped: minutes => backend.setHours(false, backend.dayStart, minutes)
+                            }
+
+                            Label {
+                                visible: backend.weekendHours
+                                text: qsTr("Weekends")
+                                font.bold: true
+                            }
+                            TimeStepper {
+                                objectName: "weekendDayStart"
+                                visible: backend.weekendHours
+                                label: qsTr("Day starts")
+                                minutes: backend.weekendDayStart
+                                canEarlier: backend.validHours(backend.weekendDayStart - step, backend.weekendNightStart)
+                                canLater: backend.validHours(backend.weekendDayStart + step, backend.weekendNightStart)
+                                onStepped: minutes => backend.setHours(true, minutes, backend.weekendNightStart)
+                            }
+                            TimeStepper {
+                                objectName: "weekendNightStart"
+                                visible: backend.weekendHours
+                                label: qsTr("Night starts")
+                                minutes: backend.weekendNightStart
+                                canEarlier: backend.validHours(backend.weekendDayStart, backend.weekendNightStart - step)
+                                canLater: backend.validHours(backend.weekendDayStart, backend.weekendNightStart + step)
+                                onStepped: minutes => backend.setHours(true, backend.weekendDayStart, minutes)
+                            }
                         }
 
                         // How warm the nights get and how cool the days, for

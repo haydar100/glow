@@ -14,6 +14,13 @@ Turn it on per light, or for all of them, with the switch under Brightness or `R
 Two sliders under it set how warm the nights get and how cool the days (2,200 K
 and 5,500 K to start); the whole day stretches between them, for every light.
 
+The day follows the sun, or **My hours**: set when the day starts (the
+morning warm-up begins) and when the night starts (the lights reach their
+night white), in quarter hours, with − and + or by scrolling over the time.
+Night may start after midnight. **Presets** has Early bird, Office hours and
+Night owl, and a switch for other hours at weekends, so Saturday and Sunday
+can sleep in.
+
 - Lights that are off stay off; the rhythm moves the ones that are on, and a
   light you switch on comes on at the step it is at.
 - Pick a color, scene, white or brightness yourself, here or on your phone,

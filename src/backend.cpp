@@ -393,7 +393,7 @@ circadian::Sun Backend::sunToday() const {
 }
 
 circadian::Step Backend::currentStep() const {
-    return circadian::stepAt(m_now().time(), sunToday(), m_range);
+    return circadian::stepOn(m_now(), m_schedule, sunToday(), m_range);
 }
 
 QString Backend::sunrise() const {
@@ -407,8 +407,10 @@ QString Backend::sunset() const {
 QVariantList Backend::circadianDay() const {
     QVariantList colors;
     const circadian::Sun sun = sunToday();
+    const QDateTime now = m_now();
     for (int half = 0; half < 48; ++half) {
-        const circadian::Step step = circadian::stepAt(QTime(half / 2, half % 2 * 30).addSecs(15 * 60), sun, m_range);
+        const QDateTime when(now.date(), QTime(half / 2, half % 2 * 30).addSecs(15 * 60), now.timeZone());
+        const circadian::Step step = circadian::stepOn(when, m_schedule, sun, m_range);
         // Dimmer steps show darker, so the strip reads as the day's light.
         QColor color = wiz::kelvinToColor(step.kelvin);
         color.setHsvF(color.hsvHueF(), color.hsvSaturationF(), 0.35 + 0.65 * step.brightness / 100.0);
@@ -426,11 +428,7 @@ void Backend::setNightKelvin(int kelvin) {
     if (kelvin == m_range.night)
         return;
     m_range.night = kelvin;
-    // The lights that follow take the new white now; the light's own last
-    // step moves with it, so this isn't mistaken for a change made elsewhere.
-    applyCircadian();
-    m_saveTimer.start();
-    emit circadianChanged();
+    rhythmChanged();
 }
 
 void Backend::setDayKelvin(int kelvin) {
@@ -438,9 +436,55 @@ void Backend::setDayKelvin(int kelvin) {
     if (kelvin == m_range.day)
         return;
     m_range.day = kelvin;
+    rhythmChanged();
+}
+
+void Backend::rhythmChanged() {
+    // The lights that follow take the new step now; the light's own last
+    // step moves with it, so this isn't mistaken for a change made elsewhere.
     applyCircadian();
     m_saveTimer.start();
     emit circadianChanged();
+}
+
+void Backend::setOwnHours(bool own) {
+    if (own == m_schedule.ownHours)
+        return;
+    m_schedule.ownHours = own;
+    rhythmChanged();
+}
+
+void Backend::setWeekendHours(bool own) {
+    if (own == m_schedule.weekendHours)
+        return;
+    m_schedule.weekendHours = own;
+    rhythmChanged();
+}
+
+bool Backend::validHours(int dayStart, int nightStart) const {
+    const int length = ((nightStart - dayStart) % 1440 + 1440) % 1440;
+    return length >= circadian::ShortestDay && length <= circadian::LongestDay;
+}
+
+bool Backend::setHours(bool weekend, int dayStart, int nightStart) {
+    if (!validHours(dayStart, nightStart))
+        return false;
+    const auto timeOf = [](int minutes) {
+        minutes = (minutes % 1440 + 1440) % 1440;
+        return QTime(minutes / 60, minutes % 60);
+    };
+    circadian::Hours &hours = weekend ? m_schedule.weekend : m_schedule.week;
+    const circadian::Hours next{timeOf(dayStart), timeOf(nightStart)};
+    if (next.dayStart == hours.dayStart && next.nightStart == hours.nightStart)
+        return true;
+    hours = next;
+    rhythmChanged();
+    return true;
+}
+
+QString Backend::timeText(int minutes, const QString &) const {
+    minutes = (minutes % 1440 + 1440) % 1440;
+    return QLocale().toString(QTime(minutes / 60, minutes % 60), QLocale::ShortFormat);
 }
 
 void Backend::setCircadian(int row, bool on) {
@@ -576,6 +620,17 @@ void Backend::loadSaved() {
     const QJsonObject rhythm = saved.value("rhythm").toObject();
     m_range.night = qBound(2200, rhythm.value("night").toInt(m_range.night), 6500);
     m_range.day = qBound(2200, rhythm.value("day").toInt(m_range.day), 6500);
+    // Hours that don't make a day Glow allows keep their defaults.
+    const auto hoursFrom = [&](const QString &day, const QString &night, circadian::Hours &hours) {
+        const QTime d = QTime::fromString(rhythm.value(day).toString(), "HH:mm");
+        const QTime n = QTime::fromString(rhythm.value(night).toString(), "HH:mm");
+        if (d.isValid() && n.isValid() && validHours(minutes(d), minutes(n)))
+            hours = {d, n};
+    };
+    m_schedule.ownHours = rhythm.value("ownHours").toBool();
+    m_schedule.weekendHours = rhythm.value("weekendHours").toBool();
+    hoursFrom("dayStart", "nightStart", m_schedule.week);
+    hoursFrom("weekendDayStart", "weekendNightStart", m_schedule.weekend);
     const QJsonObject lights = saved.value("lights").toObject();
     for (auto it = lights.begin(); it != lights.end(); ++it) {
         const QJsonObject light = it.value().toObject();
@@ -607,7 +662,16 @@ void Backend::save() const {
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return;
-    const QJsonObject rhythm{{"night", m_range.night}, {"day", m_range.day}};
+    const QJsonObject rhythm{
+        {"night", m_range.night},
+        {"day", m_range.day},
+        {"ownHours", m_schedule.ownHours},
+        {"dayStart", m_schedule.week.dayStart.toString("HH:mm")},
+        {"nightStart", m_schedule.week.nightStart.toString("HH:mm")},
+        {"weekendHours", m_schedule.weekendHours},
+        {"weekendDayStart", m_schedule.weekend.dayStart.toString("HH:mm")},
+        {"weekendNightStart", m_schedule.weekend.nightStart.toString("HH:mm")},
+    };
     file.write(QJsonDocument(QJsonObject{{"lights", lights}, {"rhythm", rhythm}}).toJson());
     file.commit();
 }
