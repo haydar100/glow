@@ -1,5 +1,7 @@
 {
+  "%1 (not responding)": "%1 (yanıt vermiyor)",
   "%1 K": "%1 K",
+  "%1 of %2 lights on": "%2 lambadan %1 tanesi açık",
   "%1%": "%%1",
   "%Ln lights": {
     "one": "%Ln lamba",
@@ -37,6 +39,7 @@
   "Jungle": "Cangıl",
   "Light %1": "Lamba %1",
   "Lights": "Lambalar",
+  "Lights off": "Lambalar kapalı",
   "Looking for lights…": "Lambalar aranıyor…",
   "Make sure the lights are on and set up in the WiZ app, on the same network as this computer.": "Lambaların açık olduğundan, WiZ uygulamasında kurulu olduğundan ve bu bilgisayarla aynı ağda olduğundan emin olun.",
   "Mojito": "Mojito",
@@ -51,6 +54,7 @@
   "Not responding at %1": "%1 adresinde yanıt vermiyor",
   "Ocean": "Okyanus",
   "Off": "Kapalı",
+  "Open Glow": "Glow'u aç",
   "Party": "Parti",
   "Pastel colors": "Pastel renkler",
   "Plant growth": "Bitki büyümesi",
@@ -63,6 +67,7 @@
   "Search again (F5)": "Yeniden ara (F5)",
   "Show or hide the shortcuts": "Kısayolları göster veya gizle",
   "Spring": "İlkbahar",
+  "Start with Windows": "Windows ile başlat",
   "Steampunk": "Steampunk",
   "Summer": "Yaz",
   "Sunrise %1 · Sunset %2": "Gün doğumu %1 · Gün batımı %2",

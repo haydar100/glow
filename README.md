@@ -87,7 +87,11 @@ anywhere, and run `glow.exe`. Nothing else needs installing.
 - It follows Windows' light or dark mode and your accent color. It is in
   English there, as the language comes from Omarchy's setting.
 - The commands work from PowerShell or a terminal: `.\glow.exe status`.
-- The bar widget is for Omarchy only.
+- Glow sits in the notification area (the tray), like the bar widget on
+  Omarchy: click its bulb to turn the lights on or off, right-click it for
+  each light, the circadian rhythm, opening Glow, and **Start with Windows**,
+  which starts it in the tray when you sign in. Closing the window leaves it
+  there; Quit in the menu (or `Q` in the window) ends it.
 
 To build it yourself: install Qt 6.8 or newer for MSVC and Visual Studio's C++
 tools, then from a Developer PowerShell:

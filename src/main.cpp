@@ -1,6 +1,8 @@
 // glow — finds the WiZ lights on the local network and controls them.
 
+#include <QApplication>
 #include <QGuiApplication>
+#include <QSystemTrayIcon>
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
@@ -9,6 +11,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QUrl>
+#include <memory>
 
 #ifdef Q_OS_WIN
 #include <cstdio>
@@ -18,6 +21,7 @@
 #include "backend.h"
 #include "cli.h"
 #include "scheduler.h"
+#include "tray.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -45,7 +49,12 @@ int main(int argc, char *argv[]) {
         return cli::run(arguments);
     }
 
+#ifdef Q_OS_WIN
+    // The tray icon and its menu are Qt Widgets, which need a QApplication.
+    QApplication app(argc, argv);
+#else
     QGuiApplication app(argc, argv);
+#endif
     app.setApplicationName("glow");
     app.setApplicationVersion("0.2.0");
 
@@ -75,9 +84,32 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+#ifdef Q_OS_WIN
+    // Started at sign-in, Glow waits in the tray rather than opening its window.
+    const bool inTray = arguments.contains("--tray") && QSystemTrayIcon::isSystemTrayAvailable();
+    if (inTray)
+        engine.setInitialProperties({{"visible", false}});
+#endif
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+#ifdef Q_OS_WIN
+    // With a tray icon, closing the window leaves Glow in the tray; Quit in
+    // its menu, or Q in the window, ends it.
+    std::unique_ptr<Tray> tray;
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        tray = std::make_unique<Tray>(&backend, [window] {
+            window->show();
+            window->raise();
+            window->requestActivate();
+        });
+        QObject::connect(&translator, &Translator::changed, tray.get(), &Tray::rebuild);
+        tray->show();
+        app.setQuitOnLastWindowClosed(false);
+    }
+#endif
 
     // The window is up first; the lights fill its list as they answer.
     QTimer::singleShot(0, &backend, &Backend::scan);

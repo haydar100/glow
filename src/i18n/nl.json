@@ -1,5 +1,7 @@
 {
+  "%1 (not responding)": "%1 (reageert niet)",
   "%1 K": "%1 K",
+  "%1 of %2 lights on": "%1 van %2 lampen aan",
   "%1%": "%1%",
   "%Ln lights": {
     "one": "%Ln lamp",
@@ -37,6 +39,7 @@
   "Jungle": "Jungle",
   "Light %1": "Lamp %1",
   "Lights": "Lampen",
+  "Lights off": "Lampen uit",
   "Looking for lights…": "Lampen zoeken…",
   "Make sure the lights are on and set up in the WiZ app, on the same network as this computer.": "Zorg dat de lampen aan staan en zijn ingesteld in de WiZ-app, op hetzelfde netwerk als deze computer.",
   "Mojito": "Mojito",
@@ -51,6 +54,7 @@
   "Not responding at %1": "Reageert niet op %1",
   "Ocean": "Oceaan",
   "Off": "Uit",
+  "Open Glow": "Glow openen",
   "Party": "Feest",
   "Pastel colors": "Pastelkleuren",
   "Plant growth": "Plantengroei",
@@ -63,6 +67,7 @@
   "Search again (F5)": "Opnieuw zoeken (F5)",
   "Show or hide the shortcuts": "Sneltoetsen tonen of verbergen",
   "Spring": "Lente",
+  "Start with Windows": "Starten met Windows",
   "Steampunk": "Steampunk",
   "Summer": "Zomer",
   "Sunrise %1 · Sunset %2": "Zonsopkomst %1 · Zonsondergang %2",

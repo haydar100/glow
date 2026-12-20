@@ -1,5 +1,7 @@
 {
+  "%1 (not responding)": "%1 (not responding)",
   "%1 K": "%1 K",
+  "%1 of %2 lights on": "%1 of %2 lights on",
   "%1%": "%1%",
   "%Ln lights": {
     "one": "%Ln light",
@@ -37,6 +39,7 @@
   "Jungle": "Jungle",
   "Light %1": "Light %1",
   "Lights": "Lights",
+  "Lights off": "Lights off",
   "Looking for lights…": "Looking for lights…",
   "Make sure the lights are on and set up in the WiZ app, on the same network as this computer.": "Make sure the lights are on and set up in the WiZ app, on the same network as this computer.",
   "Mojito": "Mojito",
@@ -51,6 +54,7 @@
   "Not responding at %1": "Not responding at %1",
   "Ocean": "Ocean",
   "Off": "Off",
+  "Open Glow": "Open Glow",
   "Party": "Party",
   "Pastel colors": "Pastel colors",
   "Plant growth": "Plant growth",
@@ -63,6 +67,7 @@
   "Search again (F5)": "Search again (F5)",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
   "Spring": "Spring",
+  "Start with Windows": "Start with Windows",
   "Steampunk": "Steampunk",
   "Summer": "Summer",
   "Sunrise %1 · Sunset %2": "Sunrise %1 · Sunset %2",

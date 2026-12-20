@@ -19,6 +19,8 @@
 #include "backend.h"
 #include "circadian.h"
 #include "cli.h"
+#include "scheduler.h"
+#include "tray.h"
 #include "theme.h"
 #include "translator.h"
 #include "wiz.h"
@@ -514,6 +516,74 @@ private slots:
         QCOMPARE(cli::run({"glow", "circadian", "off"}, config, port), 0);
         QCOMPARE(cli::run({"glow", "circadian"}, config, port), 0);
         QCOMPARE(home.color->sent.size(), 1);
+    }
+
+    void schedulesTheBackgroundJobInOrder() {
+#ifndef Q_OS_LINUX
+        QSKIP("The systemd timer is Linux only");
+#else
+        // A systemctl that notes each call and whether the unit file is there.
+        QTemporaryDir dir;
+        const QString log = dir.filePath("calls");
+        const QString unit = dir.filePath("config/systemd/user/glow-circadian.timer");
+        QVERIFY(write(dir.filePath("systemctl"), "#!/bin/sh\nif [ -e '" + unit.toUtf8() + "' ]; then f=yes; else f=no; fi\n"
+                                                  "echo \"$* $f\" >> '" + log.toUtf8() + "'\n"));
+        QFile::setPermissions(dir.filePath("systemctl"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QByteArray config = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", dir.filePath("config").toUtf8());
+
+        Scheduler scheduler(dir.filePath("systemctl"));
+        QSignalSpy finished(&scheduler, &Scheduler::finished);
+        scheduler.apply(true);
+        // Off at once after on: the files stay until systemd has let go of them.
+        scheduler.apply(false);
+        QTRY_COMPARE(finished.size(), 1);
+        QFile calls(log);
+        QVERIFY(calls.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(calls.readAll()).trimmed().split('\n'),
+                 QStringList({"--user daemon-reload yes", "--user enable --now glow-circadian.timer yes",
+                              "--user disable --now glow-circadian.timer yes", "--user daemon-reload no"}));
+        QVERIFY(!QFile::exists(unit));
+        QVERIFY(Scheduler::serviceUnit("/opt/my \"glow\"/glow").contains("ExecStart=\"/opt/my \\\"glow\\\"/glow\" circadian"));
+
+        if (config.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", config);
+#endif
+    }
+
+    void trayMenuDrivesTheLights() {
+        Home home;
+        QVERIFY(home.start());
+        int opened = 0;
+        Tray tray(home.backend.get(), [&] { ++opened; });
+        QCOMPARE(tray.toolTip(), QString("2 of 2 lights on"));
+
+        auto action = [&](const QString &text) -> QAction * {
+            for (QAction *a : tray.menu()->actions())
+                if (a->text() == text)
+                    return a;
+            return nullptr;
+        };
+        QVERIFY(action("All lights") && action("All lights")->isChecked());
+        QAction *white = action("White light 0002");
+        QVERIFY(white && white->isChecked());
+        white->trigger();
+        QTRY_VERIFY(!home.white->pilot.value("state").toBool());
+        QCOMPARE(tray.toolTip(), QString("1 of 2 lights on"));
+
+        tray.rebuild();
+        QAction *rhythm = action("Circadian rhythm");
+        QVERIFY(rhythm && !rhythm->isChecked());
+        rhythm->trigger();
+        QVERIFY(home.backend->lights()->allCircadian());
+        tray.rebuild();
+        QVERIFY(action("Circadian rhythm")->isChecked());
+
+        action("Open Glow")->trigger();
+        QCOMPARE(opened, 1);
+        QVERIFY(action("Quit"));
     }
 
     void marksLightsThatStopAnswering() {

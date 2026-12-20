@@ -5,6 +5,16 @@
         <file alias="ColorField.qml">ColorField.qml</file>
         <file alias="refresh.svg">refresh.svg</file>
         <file alias="zones.tab">../share/zones.tab</file>
+        <file alias="tray/on-16.png">../share/tray/on-16.png</file>
+        <file alias="tray/on-24.png">../share/tray/on-24.png</file>
+        <file alias="tray/on-32.png">../share/tray/on-32.png</file>
+        <file alias="tray/on-48.png">../share/tray/on-48.png</file>
+        <file alias="tray/on-64.png">../share/tray/on-64.png</file>
+        <file alias="tray/off-16.png">../share/tray/off-16.png</file>
+        <file alias="tray/off-24.png">../share/tray/off-24.png</file>
+        <file alias="tray/off-32.png">../share/tray/off-32.png</file>
+        <file alias="tray/off-48.png">../share/tray/off-48.png</file>
+        <file alias="tray/off-64.png">../share/tray/off-64.png</file>
         <file alias="glow.svg">../share/glow.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/nl.json">i18n/nl.json</file>

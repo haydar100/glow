@@ -35,7 +35,8 @@ bool writeFile(const QString &path, const QString &contents) {
 
 } // namespace
 
-Scheduler::Scheduler(QObject *parent) : QObject(parent) {}
+Scheduler::Scheduler(const QString &systemctl, QObject *parent)
+    : QObject(parent), m_systemctl(systemctl.isEmpty() ? QStringLiteral("systemctl") : systemctl) {}
 
 QString Scheduler::serviceUnit(const QString &program) {
     // systemd takes a quoted path, with its own escapes for quotes and backslashes.
@@ -71,17 +72,23 @@ void Scheduler::apply(bool on) {
         run("schtasks", {"/Delete", "/F", "/TN", Task});
 #elif defined(Q_OS_LINUX)
     const QString directory = unitDirectory();
+    // The files change in turn with the commands, never under a timer
+    // systemd is still running: an on right after an off waits for the off.
     if (on) {
-        QDir().mkpath(directory);
-        if (!writeFile(directory + "/" + Unit + ".service", serviceUnit(program))
-            || !writeFile(directory + "/" + Unit + ".timer", timerUnit()))
-            return;
-        run("systemctl", {"--user", "daemon-reload"});
-        run("systemctl", {"--user", "enable", "--now", Unit + ".timer"});
+        then([directory, program] {
+            QDir().mkpath(directory);
+            writeFile(directory + "/" + Unit + ".service", serviceUnit(program));
+            writeFile(directory + "/" + Unit + ".timer", timerUnit());
+        });
+        run(m_systemctl, {"--user", "daemon-reload"});
+        run(m_systemctl, {"--user", "enable", "--now", Unit + ".timer"});
     } else {
-        run("systemctl", {"--user", "disable", "--now", Unit + ".timer"});
-        QFile::remove(directory + "/" + Unit + ".service");
-        QFile::remove(directory + "/" + Unit + ".timer");
+        run(m_systemctl, {"--user", "disable", "--now", Unit + ".timer"});
+        then([directory] {
+            QFile::remove(directory + "/" + Unit + ".service");
+            QFile::remove(directory + "/" + Unit + ".timer");
+        });
+        run(m_systemctl, {"--user", "daemon-reload"});
     }
 #else
     Q_UNUSED(program)
@@ -89,19 +96,35 @@ void Scheduler::apply(bool on) {
 }
 
 void Scheduler::run(const QString &program, const QStringList &arguments) {
-    // The commands run one after another, in order; the locker holds the
+    enqueue({program, arguments, {}});
+}
+
+void Scheduler::then(std::function<void()> action) {
+    enqueue({{}, {}, std::move(action)});
+}
+
+void Scheduler::enqueue(Step step) {
+    // The steps run one after another, in order; the locker holds the
     // application open until the last is done.
     if (m_queue.isEmpty())
         m_locker = std::make_unique<QEventLoopLocker>();
-    m_queue.append({program, arguments});
+    m_queue.append(std::move(step));
+    // Started on the next turn of the event loop, once the caller has queued
+    // every step, or a step done at once would empty the queue in between.
     if (m_queue.size() == 1)
-        startNext();
+        QMetaObject::invokeMethod(this, &Scheduler::startNext, Qt::QueuedConnection);
 }
 
 void Scheduler::startNext() {
     if (m_queue.isEmpty()) {
         m_locker.reset();
         emit finished();
+        return;
+    }
+    if (m_queue.first().action) {
+        m_queue.first().action();
+        m_queue.removeFirst();
+        startNext();
         return;
     }
     auto *process = new QProcess(this);
@@ -121,5 +144,5 @@ void Scheduler::startNext() {
         if (error == QProcess::FailedToStart)
             next();
     });
-    process->start(m_queue.first().first, m_queue.first().second);
+    process->start(m_queue.first().program, m_queue.first().arguments);
 }

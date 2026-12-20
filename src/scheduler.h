@@ -3,7 +3,7 @@
 #include <QEventLoopLocker>
 #include <QList>
 #include <QObject>
-#include <QPair>
+#include <functional>
 #include <memory>
 #include <QStringList>
 
@@ -14,7 +14,8 @@ class Scheduler : public QObject {
     Q_OBJECT
 
 public:
-    explicit Scheduler(QObject *parent = nullptr);
+    // Tests pass a stand-in for systemctl, so they never reach the real one.
+    explicit Scheduler(const QString &systemctl = {}, QObject *parent = nullptr);
 
     // Installs or removes the job. The work runs in the background; each
     // call holds the application open until it is done.
@@ -29,10 +30,19 @@ signals:
     void finished();
 
 private:
+    // A command to run, or else something to do between commands.
+    struct Step {
+        QString program;
+        QStringList arguments;
+        std::function<void()> action;
+    };
     void run(const QString &program, const QStringList &arguments);
+    void then(std::function<void()> action);
+    void enqueue(Step step);
     void startNext();
 
-    QList<QPair<QString, QStringList>> m_queue;
+    QString m_systemctl;
+    QList<Step> m_queue;
     std::unique_ptr<QEventLoopLocker> m_locker;
     // Whether the job was last installed, so repeated calls do nothing.
     int m_state = -1;
