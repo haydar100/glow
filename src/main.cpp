@@ -10,6 +10,11 @@
 #include <QTimer>
 #include <QUrl>
 
+#ifdef Q_OS_WIN
+#include <cstdio>
+#include <windows.h>
+#endif
+
 #include "backend.h"
 #include "cli.h"
 #include "theme.h"
@@ -22,6 +27,17 @@ int main(int argc, char *argv[]) {
     for (int i = 0; i < argc; ++i)
         arguments << QString::fromLocal8Bit(argv[i]);
     if (cli::isCommand(arguments)) {
+#ifdef Q_OS_WIN
+        // On Windows glow is a GUI program, so a command typed in a terminal
+        // has nowhere to print; borrow the terminal's console, unless the
+        // output is already going to a pipe or a file.
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN)
+                freopen("CONOUT$", "w", stdout);
+            if (GetFileType(GetStdHandle(STD_ERROR_HANDLE)) == FILE_TYPE_UNKNOWN)
+                freopen("CONOUT$", "w", stderr);
+        }
+#endif
         QCoreApplication app(argc, argv);
         app.setApplicationName("glow");
         app.setApplicationVersion("0.2.0");

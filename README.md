@@ -55,7 +55,31 @@ cp -r omarchy-plugin/haydar100.glow ~/.config/omarchy/plugins/
 omarchy bar put haydar100.glow --section right
 ```
 
-## Build
+## Windows 11
+
+Glow runs on Windows 11 as well: download `glow-windows-x64.zip` from the
+latest release (or from the newest run of the Build workflow), unzip it
+anywhere, and run `glow.exe`. Nothing else needs installing.
+
+- The first time it looks for lights, Windows Firewall may ask whether Glow
+  may use the network: allow it on private networks.
+- It follows Windows' light or dark mode and your accent color. It is in
+  English there, as the language comes from Omarchy's setting.
+- The commands work from PowerShell or a terminal: `.\glow.exe status`.
+- The bar widget is for Omarchy only.
+
+To build it yourself: install Qt 6.8 or newer for MSVC and Visual Studio's C++
+tools, then from a Developer PowerShell:
+
+```powershell
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build
+cmake --install build --prefix glow
+windeployqt --release --qmldir src --compiler-runtime glow\glow.exe
+```
+
+## Build on Linux
 
 ```sh
 bin/build

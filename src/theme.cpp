@@ -2,12 +2,16 @@
 #include "theme.h"
 
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QPalette>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <cmath>
 
 namespace {
@@ -51,6 +55,18 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
+
+    // Away from Omarchy (on Windows, say), the app follows the system's light
+    // or dark mode and its accent color instead, live.
+    m_followSystem = directory.isEmpty() && qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    if (m_followSystem) {
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Theme::reload);
+        qGuiApp->installEventFilter(this);
+#ifdef Q_OS_WIN
+        // Windows 11 rounds its windows' corners by 8 pixels.
+        m_radius = 8;
+#endif
+    }
 
     // Corners follow Hyprland's effective rounding, which themes and personal
     // overrides can both set, so ask hyprctl rather than reading its config.
@@ -166,6 +182,28 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     return palette;
 }
 
+bool Theme::eventFilter(QObject *watched, QEvent *event) {
+    // The accent color changed in the system's settings.
+    if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange)
+        m_debounce.start();
+    return QObject::eventFilter(watched, event);
+}
+
+Theme::Palette Theme::systemColors() {
+    Palette palette;
+    palette.light = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+    const QPalette system = QGuiApplication::palette();
+    palette.colors.insert("accent", system.color(QPalette::Accent));
+    if (palette.light) {
+        palette.colors.insert("background", QColor("#f3f3f3"));
+        palette.colors.insert("foreground", QColor("#1b1b1f"));
+        palette.colors.insert("selection", QColor("#dcdce0"));
+        palette.colors.insert("muted", QColor("#6e6e78"));
+        palette.colors.insert("red", QColor("#c42b1c"));
+    }
+    return palette;
+}
+
 QColor Theme::color(const QString &key) const {
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
@@ -204,7 +242,9 @@ void Theme::reload() {
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
-    const Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
+    Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
+    if (palette.colors.isEmpty() && m_followSystem)
+        palette = systemColors();
     const bool light = palette.colors.isEmpty() ? false : palette.light;
     if (palette.colors != m_colors || light != m_light) {
         m_colors = palette.colors;

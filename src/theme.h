@@ -40,9 +40,14 @@ public:
         bool light = false;
     };
     static Palette readThemeColors(const QString &path);
+    // The system's light or dark mode and accent, for when there is no Omarchy theme.
+    static Palette systemColors();
 
 signals:
     void changed();
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     QColor color(const QString &key) const;
@@ -56,6 +61,7 @@ private:
     QTimer m_debounce;
     QString m_hyprctl;
     int m_radius = 0;
+    bool m_followSystem = false;
     bool m_roundingAgain = false;
     QProcess m_roundingProcess;
     QTimer m_roundingTimeout;
