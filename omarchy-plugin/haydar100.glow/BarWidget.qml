@@ -25,6 +25,13 @@ BarWidget {
   // A command asked for while another runs goes next, so clicks aren't lost.
   property var queued: null
 
+  // Whether every light follows the circadian rhythm.
+  readonly property bool allCircadian: {
+    if (lights.length === 0) return false
+    for (var i = 0; i < lights.length; i++) if (!lights[i].circadian) return false
+    return true
+  }
+
   readonly property int onCount: {
     var n = 0
     for (var i = 0; i < lights.length; i++) if (lights[i].on && lights[i].reachable) n++
@@ -58,6 +65,7 @@ BarWidget {
         kind: String(l.kind || ""),
         on: l.on === true,
         reachable: l.reachable !== false,
+        circadian: l.circadian === true,
         brightness: Math.max(0, Math.min(100, Number(l.brightness) || 0))
       })
     }
@@ -192,6 +200,7 @@ BarWidget {
               width: parent.width
               textFormat: Text.PlainText
               text: row.isAll ? "" : !row.modelData.reachable ? strings.t("popup.notResponding")
+                : row.modelData.circadian ? strings.t("popup.circadianLevel").arg(Commons.I18n.formatNumber(row.modelData.brightness))
                 : Commons.I18n.formatNumber(row.modelData.brightness) + " %"
               color: Commons.Color.popups.text
               opacity: 0.6
@@ -216,6 +225,61 @@ BarWidget {
               }
             }
           }
+        }
+      }
+
+      // The circadian rhythm for every light, as Glow's own switch does.
+      Item {
+        visible: root.lights.length > 0
+        width: column.width
+        height: Math.max(rhythmToggle.implicitHeight, rhythmLabels.implicitHeight) + Style.space(10)
+
+        Rectangle {
+          anchors.top: parent.top
+          width: parent.width
+          height: 1
+          color: Commons.Color.popups.text
+          opacity: 0.12
+        }
+
+        Column {
+          id: rhythmLabels
+          anchors.left: parent.left
+          anchors.right: rhythmToggle.left
+          anchors.rightMargin: Style.space(12)
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.verticalCenterOffset: Style.space(3)
+
+          Text {
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: strings.t("popup.circadian")
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+          }
+          Text {
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: strings.t("popup.circadianHint")
+            color: Commons.Color.popups.text
+            opacity: 0.6
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
+        }
+
+        ToggleSwitch {
+          id: rhythmToggle
+          objectName: "circadianToggle"
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.verticalCenterOffset: Style.space(3)
+          checked: root.allCircadian
+          busy: proc.running
+          onToggled: root.glow(["circadian", root.allCircadian ? "off" : "on"])
         }
       }
 

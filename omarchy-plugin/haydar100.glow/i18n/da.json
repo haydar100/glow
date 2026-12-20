@@ -1,5 +1,8 @@
 {
-  "tooltip.on": { "one": "%1 af %2 lamper tændt", "other": "%1 af %2 lamper tændt" },
+  "tooltip.on": {
+    "one": "%1 af %2 lamper tændt",
+    "other": "%1 af %2 lamper tændt"
+  },
   "tooltip.off": "Lamperne er slukket",
   "tooltip.hint": "Klik for at tænde eller slukke, højreklik for hver lampe",
   "tooltip.missing": "Glow er ikke installeret",
@@ -11,5 +14,8 @@
   "popup.notResponding": "Svarer ikke",
   "light.color": "Farvelampe %1",
   "light.white": "Hvid lampe %1",
-  "light.plain": "Lampe %1"
+  "light.plain": "Lampe %1",
+  "popup.circadian": "Døgnrytme",
+  "popup.circadianHint": "Varmt om natten, koldt om dagen",
+  "popup.circadianLevel": "Døgnrytme · %1 %"
 }

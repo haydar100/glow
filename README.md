@@ -67,8 +67,8 @@ them do does it sweep the network, which takes a few seconds.
 ## Omarchy bar widget
 
 `omarchy-plugin/haydar100.glow` is a bar widget for the Omarchy shell: click it
-to turn the lights on or off, right-click it for a switch per light, and
-middle-click it to open Glow. It needs `glow` installed, and runs it only when
+to turn the lights on or off, right-click it for a switch per light and one
+for the circadian rhythm, and middle-click it to open Glow. It needs `glow` installed, and runs it only when
 you click or open the card, never in the background.
 
 ```sh
