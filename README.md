@@ -5,6 +5,24 @@ network by itself (no account, no cloud) and lets you turn them on and off,
 dim them, set a white temperature or a color, and start scenes, for one light
 or all of them at once.
 
+## Circadian rhythm
+
+Glow can move lights along a circadian rhythm: warm and dim at night, cool and
+bright around noon, and warm again through the evening, following sunrise and
+sunset where you are (from your time zone; no location is looked up online).
+Turn it on per light, or for all of them, with the switch under Brightness or `R`.
+
+- Lights that are off stay off; the rhythm moves the ones that are on, and a
+  light you switch on comes on at the step it is at.
+- Pick a color, scene, white or brightness yourself, here or on your phone,
+  and that light stops following, as in the WiZ app.
+- While the window is open it steps every minute. With it closed, a background
+  job runs `glow circadian` every five minutes: a systemd user timer
+  (`glow-circadian.timer`) on Linux, a scheduled task on Windows. Glow sets it
+  up when the first light starts following and removes it after the last stops.
+- The WiZ app keeps its own rhythm on the bulbs through WiZ's cloud; the bulbs'
+  local protocol can't store a schedule, so Glow's needs this computer on.
+
 It talks to the bulbs directly over WiZ's local UDP protocol (port 38899). The
 bulbs must already be set up in the WiZ app, on the same network as this computer.
 Discovery asks every address on the local network directly, so it works with
@@ -23,6 +41,7 @@ Names you give the lights are kept in `~/.config/glow/lights.json`.
 | W | White |
 | C | Color |
 | S | Scenes |
+| R | Circadian rhythm on or off |
 | E | Name the light (or double-click it) |
 | F5 | Search again |
 | ? | Show or hide the shortcuts |
@@ -37,6 +56,8 @@ glow status [--json]          # each light and whether it is on
 glow toggle [light] [--json]  # off if any is on, otherwise on
 glow on [light]               # a light (by name or MAC), or all of them
 glow off [light]
+glow circadian on|off [light] # start or stop the circadian rhythm
+glow circadian                # move the lights that follow it (the background job)
 ```
 
 Each exits 0 when every light confirmed the change, and 1 otherwise, with the

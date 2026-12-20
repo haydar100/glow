@@ -17,6 +17,7 @@
 #include <QUdpSocket>
 
 #include "backend.h"
+#include "circadian.h"
 #include "cli.h"
 #include "theme.h"
 #include "translator.h"
@@ -375,6 +376,144 @@ private slots:
         // A light that never confirms is a failure, not a quiet success.
         home.color->deaf = true;
         QCOMPARE(cli::run({"glow", "off"}, config, port), 1);
+    }
+
+    void findsWhereATimeZoneIs() {
+        const QByteArray table = "+5050+00420\tEurope/Brussels\n@Europe/Brussels\tEurope/Amsterdam\n-3352+15113\tAustralia/Sydney\n";
+        const circadian::Location amsterdam = circadian::locationOfZone("Europe/Amsterdam", table);
+        QVERIFY(amsterdam.valid);
+        QCOMPARE(qRound(amsterdam.latitude * 100), 5083);
+        QCOMPARE(qRound(amsterdam.longitude * 100), 433);
+        QVERIFY(circadian::locationOfZone("Australia/Sydney", table).latitude < -33);
+        QVERIFY(!circadian::locationOfZone("Mars/Olympus", table).valid);
+        // The table compiled into the app knows the zones and their aliases.
+        QFile file(":/zones.tab");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(circadian::locationOfZone("Europe/Amsterdam", file.readAll()).valid);
+    }
+
+    void knowsWhenTheSunRisesAndSets() {
+        const circadian::Location brussels{true, 50.83, 4.33};
+        const QTimeZone zone("Europe/Brussels");
+        const circadian::Sun summer = circadian::sunOn(QDate(2026, 6, 21), brussels, zone);
+        QVERIFY2(qAbs(summer.sunrise.msecsTo(QTime(5, 29))) < 5 * 60000, qPrintable(summer.sunrise.toString()));
+        QVERIFY2(qAbs(summer.sunset.msecsTo(QTime(22, 0))) < 5 * 60000, qPrintable(summer.sunset.toString()));
+        const circadian::Sun winter = circadian::sunOn(QDate(2026, 12, 21), brussels, zone);
+        QVERIFY2(qAbs(winter.sunrise.msecsTo(QTime(8, 44))) < 5 * 60000, qPrintable(winter.sunrise.toString()));
+        QVERIFY2(qAbs(winter.sunset.msecsTo(QTime(16, 39))) < 5 * 60000, qPrintable(winter.sunset.toString()));
+        // No sunset at the pole in June: a plain day instead.
+        const circadian::Sun polar = circadian::sunOn(QDate(2026, 6, 21), {true, 85, 0}, QTimeZone::UTC);
+        QCOMPARE(polar.sunrise, QTime(7, 0));
+    }
+
+    void followsTheDay() {
+        const circadian::Sun sun{QTime(7, 0), QTime(19, 0)};
+        QCOMPARE(circadian::stepAt(QTime(3, 0), sun).kelvin, 2200);
+        QCOMPARE(circadian::stepAt(QTime(3, 0), sun).brightness, 40);
+        QCOMPARE(circadian::stepAt(QTime(13, 0), sun).kelvin, 5500);
+        QCOMPARE(circadian::stepAt(QTime(13, 0), sun).brightness, 100);
+        const circadian::Step morning = circadian::stepAt(QTime(7, 0), sun);
+        QVERIFY(morning.kelvin > 2200 && morning.kelvin < 4000);
+        const circadian::Step evening = circadian::stepAt(QTime(20, 0), sun);
+        QVERIFY(evening.kelvin < 3000 && evening.brightness < 85);
+        // Never a jump of more than a little from one minute to the next.
+        for (int minute = 1; minute < 1440; ++minute) {
+            const auto a = circadian::stepAt(QTime(0, 0).addSecs((minute - 1) * 60), sun);
+            const auto b = circadian::stepAt(QTime(0, 0).addSecs(minute * 60), sun);
+            QVERIFY(qAbs(a.kelvin - b.kelvin) <= 100);
+            QVERIFY(qAbs(a.brightness - b.brightness) <= 2);
+        }
+    }
+
+    void runsTheCircadianRhythm() {
+        Home home;
+        QVERIFY(home.start());
+        Backend &backend = *home.backend;
+        QDateTime now(QDate(2026, 3, 20), QTime(22, 30));
+        backend.setClock([&] { return now; });
+        backend.setLocation({});  // 7:00 to 19:00
+        QList<bool> scheduled;
+        backend.setScheduler([&](bool on) { scheduled << on; });
+
+        // The white light is off: it follows, but isn't turned on.
+        backend.setPower(home.row("aa0000000002"), false);
+        QTRY_VERIFY(!home.white->pilot.value("state").toBool());
+        home.white->sent.clear();
+        backend.setCircadian(-1, true);
+        QCOMPARE(scheduled, QList<bool>{true});
+        QVERIFY(backend.lights()->allCircadian());
+        QTRY_COMPARE(home.color->sent.size(), 1);
+        QCOMPARE(home.color->sent[0].value("temp").toInt(), 2200);
+        QCOMPARE(home.color->sent[0].value("dimming").toInt(), 40);
+        QVERIFY(!home.color->sent[0].contains("state"));
+        QTest::qWait(150);
+        QVERIFY(home.white->sent.isEmpty());
+
+        // Turned on, it comes on at the step it is at: 2700 K is as warm as
+        // a white bulb goes.
+        backend.setPower(home.row("aa0000000002"), true);
+        QTRY_COMPARE(home.white->sent.size(), 1);
+        QCOMPARE(home.white->sent[0].value("temp").toInt(), 2700);
+        QVERIFY(home.white->sent[0].value("state").toBool());
+
+        // Noon brings daylight.
+        now.setTime(QTime(13, 0));
+        backend.applyCircadian();
+        QTRY_COMPARE(home.color->sent.size(), 2);
+        QCOMPARE(home.color->sent[1].value("temp").toInt(), 5500);
+        QCOMPARE(home.color->sent[1].value("dimming").toInt(), 100);
+
+        // A color picked by hand stops the rhythm on that light alone.
+        backend.setColor(home.row("aa0000000001"), Qt::red);
+        QVERIFY(!home.light("aa0000000001").circadian);
+        QVERIFY(home.light("aa0000000002").circadian);
+
+        // A change made from a phone is seen at the next step, and respected.
+        home.white->pilot["dimming"] = 30;
+        backend.refresh();
+        QTRY_COMPARE(home.light("aa0000000002").brightness, 30);
+        backend.applyCircadian();
+        QVERIFY(!home.light("aa0000000002").circadian);
+        QTRY_COMPARE(scheduled.last(), false);
+    }
+
+    void remembersTheRhythm() {
+        Home home;
+        QVERIFY(home.start());
+        home.backend->setCircadian(home.row("aa0000000002"), true);
+        QTRY_VERIFY(!home.white->sent.isEmpty());
+        QVERIFY(home.restart());
+        QVERIFY(home.light("aa0000000002").circadian);
+        QVERIFY(!home.light("aa0000000001").circadian);
+        QCOMPARE(home.backend->circadianCount(), 1);
+        // What was sent last is remembered, so the next step carries on
+        // rather than taking its own last step for someone else's change.
+        home.backend->applyCircadian();
+        QVERIFY(home.light("aa0000000002").circadian);
+    }
+
+    void circadianCommands() {
+        Home home;
+        QVERIFY(home.start());
+        const QString config = home.config.path();
+        const quint16 port = home.color->port();
+        home.backend.reset();
+
+        // Nothing follows the rhythm: the step does nothing, without the network.
+        QCOMPARE(cli::run({"glow", "circadian"}, config, port), 0);
+        QVERIFY(home.color->sent.isEmpty());
+        QCOMPARE(cli::run({"glow", "circadian", "on", "aa0000000001"}, config, port), 0);
+        QCOMPARE(home.color->sent.size(), 1);
+        QVERIFY(home.color->sent[0].contains("dimming"));
+        // A step in the same minute finds the light already there: nothing to send.
+        QCOMPARE(cli::run({"glow", "circadian"}, config, port), 0);
+        QCOMPARE(home.color->sent.size(), 1);
+        QVERIFY(home.white->sent.isEmpty());
+        QVERIFY(home.color->pilot.value("state").toBool());
+        QCOMPARE(cli::run({"glow", "circadian", "sideways"}, config, port), 1);
+        QCOMPARE(cli::run({"glow", "circadian", "off"}, config, port), 0);
+        QCOMPARE(cli::run({"glow", "circadian"}, config, port), 0);
+        QCOMPARE(home.color->sent.size(), 1);
     }
 
     void marksLightsThatStopAnswering() {

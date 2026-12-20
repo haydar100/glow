@@ -15,6 +15,7 @@ struct Light {
     QColor color;    // valid while the bulb shows a color
     int scene = 0;
     bool reachable = true;
+    bool circadian = false;  // follows Glow's circadian rhythm
 
     bool hasColor() const;
     bool hasTemperature() const;
@@ -33,6 +34,9 @@ class LightModel : public QAbstractListModel {
     Q_PROPERTY(int brightness READ brightness NOTIFY summaryChanged)
     Q_PROPERTY(bool anyColor READ anyColor NOTIFY summaryChanged)
     Q_PROPERTY(bool anyTemperature READ anyTemperature NOTIFY summaryChanged)
+    // Whether every light follows the circadian rhythm, and whether any does.
+    Q_PROPERTY(bool allCircadian READ allCircadian NOTIFY summaryChanged)
+    Q_PROPERTY(bool anyCircadian READ anyCircadian NOTIFY summaryChanged)
 
 public:
     enum Role {
@@ -49,6 +53,7 @@ public:
         HasColorRole,
         HasTemperatureRole,
         ReachableRole,
+        CircadianRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -62,6 +67,8 @@ public:
     int brightness() const;
     bool anyColor() const;
     bool anyTemperature() const;
+    bool allCircadian() const;
+    bool anyCircadian() const;
 
     const QList<Light> &lights() const { return m_lights; }
     int indexOfMac(const QString &mac) const;

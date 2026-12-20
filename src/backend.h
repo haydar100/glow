@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QColor>
+#include <QDateTime>
+#include <functional>
 #include <QHash>
 #include <QHostAddress>
 #include <QJsonObject>
@@ -9,6 +11,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 
+#include "circadian.h"
 #include "lightmodel.h"
 
 // Finds the WiZ bulbs on the local network and drives them. Every action
@@ -22,6 +25,14 @@ class Backend : public QObject {
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     // The scenes a white-only light can run.
     Q_PROPERTY(QVariantList whiteScenes READ whiteScenes CONSTANT)
+    // The circadian rhythm now, and over the day: a color for each half hour,
+    // and how far through the day it is (0 to 1).
+    Q_PROPERTY(int circadianKelvin READ circadianKelvin NOTIFY circadianChanged)
+    Q_PROPERTY(int circadianBrightness READ circadianBrightness NOTIFY circadianChanged)
+    Q_PROPERTY(QString sunrise READ sunrise NOTIFY circadianChanged)
+    Q_PROPERTY(QString sunset READ sunset NOTIFY circadianChanged)
+    Q_PROPERTY(QVariantList circadianDay READ circadianDay NOTIFY circadianChanged)
+    Q_PROPERTY(double dayProgress READ dayProgress NOTIFY circadianChanged)
 
 public:
     // Tests pass a temp folder for the saved names and a port of their own.
@@ -31,6 +42,25 @@ public:
     bool scanning() const { return m_scanning; }
     QString problem() const { return m_problem; }
     QVariantList whiteScenes() const;
+    int circadianKelvin() const { return currentStep().kelvin; }
+    int circadianBrightness() const { return currentStep().brightness; }
+    QString sunrise() const;
+    QString sunset() const;
+    QVariantList circadianDay() const;
+    double dayProgress() const;
+
+    // Tests set the time and place; otherwise the clock and the system time
+    // zone's main city.
+    void setClock(std::function<QDateTime()> now) { m_now = std::move(now); emit circadianChanged(); }
+    void setLocation(const circadian::Location &where) { m_location = where; emit circadianChanged(); }
+    // Called with whether any light follows the rhythm, whenever that may
+    // have changed, to keep the background job that moves them in step.
+    void setScheduler(std::function<void(bool)> scheduler) { m_scheduler = std::move(scheduler); }
+    // How many lights follow the rhythm, from what was saved.
+    int circadianCount() const { return int(m_circadian.size()); }
+    // Moves every light that follows the rhythm, and is on, to its step now.
+    // A light that has been changed since (from a phone, say) stops following.
+    void applyCircadian();
 
     // Replaces the addresses a scan asks, which are otherwise every host on
     // each local IPv4 network.
@@ -54,6 +84,7 @@ public:
     Q_INVOKABLE void setColor(int row, const QColor &color);
     Q_INVOKABLE void setScene(int row, int scene);
     Q_INVOKABLE void rename(int row, const QString &name);
+    Q_INVOKABLE void setCircadian(int row, bool on);
 
 signals:
     void scanningChanged();
@@ -61,6 +92,7 @@ signals:
     void lightAnswered();
     // The last unconfirmed change has been confirmed.
     void allSettled();
+    void circadianChanged();
     void problemChanged();
 
 private:
@@ -77,6 +109,14 @@ private:
     void setScanning(bool scanning);
     void setProblem(const QString &problem);
     void loadSaved();
+    circadian::Step currentStep() const;
+    circadian::Sun sunToday() const;
+    void applyCircadianTo(int row);
+    // One light's step; true when it stopped following because it was changed elsewhere.
+    bool stepCircadian(int row);
+    // Stops the rhythm on a light the user has just changed by hand.
+    void stopCircadian(int row);
+    void circadianSetChanged();
     void save() const;
 
     QString m_configFile;
@@ -100,4 +140,16 @@ private:
     // datagram was lost.
     QHash<QString, QByteArray> m_unconfirmed;
     QTimer m_resendTimer;
+    // The lights that follow the rhythm, by MAC, with the step last sent
+    // (kelvin 0 before the first), to tell a change made elsewhere.
+    struct CircadianState {
+        int kelvin = 0;
+        int brightness = 0;
+    };
+    QHash<QString, CircadianState> m_circadian;
+    QTimer m_circadianTimer;
+    std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTime(); };
+    circadian::Location m_location;
+    std::function<void(bool)> m_scheduler;
+    bool m_circadianDirty = false;
 };

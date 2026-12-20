@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QNetworkDatagram>
 #include <QNetworkInterface>
 #include <QSaveFile>
@@ -76,7 +77,23 @@ Backend::Backend(const QString &configDirectory, quint16 port, QObject *parent)
         m_awaiting.clear();
     });
 
+    // While the window is open it moves the lights itself, a minute at a
+    // time; the background job does it every five minutes otherwise.
+    m_location = circadian::systemLocation();
+    m_circadianTimer.setInterval(60 * 1000);
+    // Each step asks the lights how they are first, so a change made from a
+    // phone meanwhile is seen and respected.
+    connect(&m_circadianTimer, &QTimer::timeout, this, [this] {
+        refresh();
+        QTimer::singleShot(RefreshTimeoutMs, this, [this] {
+            applyCircadian();
+            emit circadianChanged();
+        });
+    });
+
     loadSaved();
+    if (!m_circadian.isEmpty())
+        m_circadianTimer.start();
 }
 
 QVariantList Backend::whiteScenes() const {
@@ -198,6 +215,7 @@ void Backend::handle(const QHostAddress &from, const QJsonObject &message) {
             light.mac = pilot.mac;
             light.ip = ip;
             light.name = m_savedNames.value(pilot.mac);
+            light.circadian = m_circadian.contains(pilot.mac);
             row = m_lights.add(light);
         }
         // Changes the user has queued but not yet sent are what the bulb is
@@ -230,7 +248,17 @@ void Backend::handle(const QHostAddress &from, const QJsonObject &message) {
     } else if (method == "getSystemConfig") {
         const int row = m_lights.indexOfMac(result.value("mac").toString());
         const QString module = result.value("moduleName").toString();
+        const bool first = row >= 0 && m_lights.lights().at(row).module.isEmpty();
         m_lights.update(row, [&](Light &l) { l.module = module; });
+        // A light that follows the rhythm catches up as soon as it is found
+        // (once its kind is known, for the range of whites it has), rather
+        // than at the next step.
+        if (first && !module.isEmpty()) {
+            if (stepCircadian(row))
+                circadianSetChanged();
+            else if (std::exchange(m_circadianDirty, false))
+                save();
+        }
     }
 }
 
@@ -277,7 +305,12 @@ void Backend::setPower(int row, bool on) {
     for (int r : rows(row)) {
         m_lights.update(r, [&](Light &l) { l.on = on; });
         queue(r, {{"state", on}});
+        // A light that follows the rhythm comes on at the step it is at now.
+        if (on && m_lights.lights().at(r).circadian)
+            applyCircadianTo(r);
     }
+    if (std::exchange(m_circadianDirty, false))
+        save();
 }
 
 void Backend::togglePower(int row) {
@@ -287,6 +320,7 @@ void Backend::togglePower(int row) {
 void Backend::setBrightness(int row, int brightness) {
     brightness = qBound(10, brightness, 100);
     for (int r : rows(row)) {
+        stopCircadian(r);
         // Dimming a light that is off turns it on, as the WiZ app does.
         m_lights.update(r, [&](Light &l) {
             l.brightness = brightness;
@@ -306,6 +340,7 @@ void Backend::setTemperature(int row, int kelvin) {
         const Light &light = m_lights.lights().at(r);
         if (!light.hasTemperature() && !light.module.isEmpty())
             continue;
+        stopCircadian(r);
         // White-only bulbs start at 2700 K, color bulbs at 2200 K.
         const int k = qBound(light.hasColor() ? 2200 : 2700, kelvin, 6500);
         m_lights.update(r, [&](Light &l) {
@@ -323,6 +358,7 @@ void Backend::setColor(int row, const QColor &color) {
     for (int r : rows(row)) {
         if (!m_lights.lights().at(r).hasColor())
             continue;
+        stopCircadian(r);
         m_lights.update(r, [&](Light &l) {
             l.color = rgb;
             l.scene = 0;
@@ -337,6 +373,7 @@ void Backend::setScene(int row, int scene) {
         const Light &light = m_lights.lights().at(r);
         if (!light.hasColor() && !wiz::isWhiteScene(scene))
             continue;
+        stopCircadian(r);
         m_lights.update(r, [&](Light &l) {
             l.scene = scene;
             l.color = QColor();
@@ -344,6 +381,138 @@ void Backend::setScene(int row, int scene) {
         });
         queue(r, {{"state", true}, {"sceneId", scene}});
     }
+}
+
+circadian::Sun Backend::sunToday() const {
+    const QDateTime now = m_now();
+    return circadian::sunOn(now.date(), m_location, now.timeZone());
+}
+
+circadian::Step Backend::currentStep() const {
+    return circadian::stepAt(m_now().time(), sunToday());
+}
+
+QString Backend::sunrise() const {
+    return QLocale().toString(sunToday().sunrise, QLocale::ShortFormat);
+}
+
+QString Backend::sunset() const {
+    return QLocale().toString(sunToday().sunset, QLocale::ShortFormat);
+}
+
+QVariantList Backend::circadianDay() const {
+    QVariantList colors;
+    const circadian::Sun sun = sunToday();
+    for (int half = 0; half < 48; ++half) {
+        const circadian::Step step = circadian::stepAt(QTime(half / 2, half % 2 * 30).addSecs(15 * 60), sun);
+        // Dimmer steps show darker, so the strip reads as the day's light.
+        QColor color = wiz::kelvinToColor(step.kelvin);
+        color.setHsvF(color.hsvHueF(), color.hsvSaturationF(), 0.35 + 0.65 * step.brightness / 100.0);
+        colors << color;
+    }
+    return colors;
+}
+
+double Backend::dayProgress() const {
+    return m_now().time().msecsSinceStartOfDay() / 86400000.0;
+}
+
+void Backend::setCircadian(int row, bool on) {
+    for (int r : rows(row)) {
+        const QString mac = m_lights.lights().at(r).mac;
+        if (on) {
+            m_circadian.insert(mac, {});
+            m_lights.update(r, [](Light &l) { l.circadian = true; });
+            if (m_lights.lights().at(r).on && m_lights.lights().at(r).reachable)
+                applyCircadianTo(r);
+        } else {
+            m_circadian.remove(mac);
+            m_lights.update(r, [](Light &l) { l.circadian = false; });
+        }
+    }
+    circadianSetChanged();
+}
+
+void Backend::applyCircadianTo(int row) {
+    const Light &light = m_lights.lights().at(row);
+    const circadian::Step step = currentStep();
+    const int kelvin = qBound(light.hasColor() ? 2200 : 2700, step.kelvin, 6500);
+    // Already there: nothing to send, which is most minutes of the night.
+    const CircadianState sent = m_circadian.value(light.mac);
+    if (sent.brightness == step.brightness && sent.kelvin == (light.hasTemperature() ? kelvin : 1)
+        && light.brightness == step.brightness
+        && (!light.hasTemperature() || (light.mode() == "white" && light.temperature == kelvin)))
+        return;
+    QJsonObject params{{"dimming", step.brightness}};
+    if (light.hasTemperature())
+        params["temp"] = kelvin;
+    m_lights.update(row, [&](Light &l) {
+        l.brightness = step.brightness;
+        if (l.hasTemperature()) {
+            l.temperature = kelvin;
+            l.color = QColor();
+            l.scene = 0;
+        }
+    });
+    const CircadianState now{light.hasTemperature() ? kelvin : 1, step.brightness};
+    const CircadianState before = m_circadian.value(light.mac);
+    m_circadian[light.mac] = now;
+    queue(row, params);
+    // What was sent last is saved, so the next step, perhaps from the
+    // background job, can tell whether anyone has changed the light since.
+    if (before.kelvin != now.kelvin || before.brightness != now.brightness)
+        m_circadianDirty = true;
+}
+
+void Backend::applyCircadian() {
+    bool stopped = false;
+    for (int r = 0; r < m_lights.count(); ++r)
+        stopped |= stepCircadian(r);
+    if (stopped)
+        circadianSetChanged();
+    else if (std::exchange(m_circadianDirty, false))
+        save();
+}
+
+bool Backend::stepCircadian(int row) {
+    const Light &light = m_lights.lights().at(row);
+    if (!light.circadian || !light.on || !light.reachable || m_outgoing.contains(light.ip))
+        return false;
+    // What the light shows should be what was last sent; if it isn't,
+    // someone changed it, and the rhythm gives way, as the WiZ app's does.
+    const CircadianState last = m_circadian.value(light.mac);
+    const bool changedElsewhere =
+        last.kelvin > 0
+        && (qAbs(light.brightness - last.brightness) > 3
+            || (light.hasTemperature() && (light.mode() != "white" || qAbs(light.temperature - last.kelvin) > 100)));
+    if (changedElsewhere) {
+        m_circadian.remove(light.mac);
+        m_lights.update(row, [](Light &l) { l.circadian = false; });
+        return true;
+    }
+    applyCircadianTo(row);
+    return false;
+}
+
+void Backend::stopCircadian(int row) {
+    if (row < 0 || row >= m_lights.count() || !m_lights.lights().at(row).circadian)
+        return;
+    m_circadian.remove(m_lights.lights().at(row).mac);
+    m_lights.update(row, [](Light &l) { l.circadian = false; });
+    // Saved once the change that stopped it is queued, not once per light.
+    QTimer::singleShot(0, this, &Backend::circadianSetChanged);
+}
+
+void Backend::circadianSetChanged() {
+    m_circadianDirty = false;
+    save();
+    if (m_circadian.isEmpty())
+        m_circadianTimer.stop();
+    else if (!m_circadianTimer.isActive())
+        m_circadianTimer.start();
+    if (m_scheduler)
+        m_scheduler(!m_circadian.isEmpty());
+    emit circadianChanged();
 }
 
 void Backend::rename(int row, const QString &name) {
@@ -384,6 +553,8 @@ void Backend::loadSaved() {
             m_savedNames[it.key()] = name;
         if (const QString ip = light.value("ip").toString(); !ip.isEmpty())
             m_savedIps[it.key()] = ip;
+        if (const QJsonValue rhythm = light.value("circadian"); rhythm.isObject())
+            m_circadian[it.key()] = {rhythm["kelvin"].toInt(), rhythm["brightness"].toInt()};
     }
 }
 
@@ -394,6 +565,11 @@ void Backend::save() const {
     for (auto it = m_savedNames.begin(); it != m_savedNames.end(); ++it) {
         QJsonObject light = lights.value(it.key()).toObject();
         light["name"] = it.value();
+        lights[it.key()] = light;
+    }
+    for (auto it = m_circadian.begin(); it != m_circadian.end(); ++it) {
+        QJsonObject light = lights.value(it.key()).toObject();
+        light["circadian"] = QJsonObject{{"kelvin", it.value().kelvin}, {"brightness", it.value().brightness}};
         lights[it.key()] = light;
     }
     QDir().mkpath(QFileInfo(m_configFile).absolutePath());

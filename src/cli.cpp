@@ -9,12 +9,13 @@
 #include <QTimer>
 
 #include "backend.h"
+#include "scheduler.h"
 
 namespace cli {
 
 namespace {
 
-const QStringList Commands{"status", "on", "off", "toggle", "help", "--help", "-h", "--version"};
+const QStringList Commands{"status", "on", "off", "toggle", "circadian", "help", "--help", "-h", "--version"};
 
 // How long to wait for lights that answered last time before sweeping the
 // whole network for them.
@@ -28,7 +29,11 @@ void usage(QTextStream &out) {
            "  status         Show each light and whether it is on\n"
            "  on [light]     Turn a light, or all of them, on\n"
            "  off [light]    Turn a light, or all of them, off\n"
-           "  toggle [light] Turn off if any is on, otherwise on\n\n"
+           "  toggle [light] Turn off if any is on, otherwise on\n"
+           "  circadian on|off [light]\n"
+           "                 Start or stop the circadian rhythm for a light, or all\n"
+           "  circadian      Move the lights that follow the rhythm to its step now\n"
+           "                 (what the background job runs every five minutes)\n\n"
            "A light is its name or its MAC address. --json prints the lights as JSON.\n";
 }
 
@@ -47,6 +52,7 @@ QJsonObject status(LightModel *lights) {
             {"on", light.on},
             {"brightness", light.brightness},
             {"reachable", light.reachable},
+            {"circadian", light.circadian},
         };
     return QJsonObject{{"anyOn", lights->anyOn()}, {"lights", list}};
 }
@@ -93,6 +99,18 @@ int run(const QStringList &arguments, const QString &configDirectory, quint16 po
         out << "glow " << QCoreApplication::applicationVersion() << "\n";
         return 0;
     }
+    // `circadian` alone is the background step; `circadian on|off [light]`
+    // starts or stops the rhythm.
+    QString rhythm;
+    QString light = target;
+    if (command == "circadian" && !args.value(1).isEmpty()) {
+        rhythm = args.value(1);
+        light = args.mid(2).join(' ');
+        if (rhythm != "on" && rhythm != "off") {
+            err << "glow: circadian takes on or off\n";
+            return 1;
+        }
+    }
     if (command == "status" && !target.isEmpty()) {
         err << "glow: status takes no light\n";
         return 1;
@@ -103,6 +121,15 @@ int run(const QStringList &arguments, const QString &configDirectory, quint16 po
         err << "glow: couldn't open a network socket\n";
         return 1;
     }
+    // The background step has nothing to do, and asks nothing of the
+    // network, when no light follows the rhythm.
+    const bool step = command == "circadian" && rhythm.isEmpty();
+    if (step && backend.circadianCount() == 0)
+        return 0;
+    // Tests run with a folder of their own and leave the system's jobs alone.
+    Scheduler scheduler;
+    if (configDirectory.isEmpty())
+        backend.setScheduler([&scheduler](bool on) { scheduler.apply(on); });
 
     // The lights found last time answer at once; the full sweep, which takes
     // a few seconds, is only for when none of them do.
@@ -123,32 +150,44 @@ int run(const QStringList &arguments, const QString &configDirectory, quint16 po
     }
     if (backend.lights()->count() == 0) {
         err << "glow: no lights found\n";
-        return 1;
+        // The background step tries again in five minutes; a computer away
+        // from home isn't a failure worth logging every time.
+        return step ? 0 : 1;
     }
 
     if (command != "status") {
         int row = -1;
-        if (!target.isEmpty()) {
+        if (!light.isEmpty() && !step) {
             const auto &lights = backend.lights()->lights();
             for (int i = 0; i < lights.size() && row < 0; ++i)
-                if (lights[i].mac.compare(target, Qt::CaseInsensitive) == 0
-                    || lights[i].name.compare(target, Qt::CaseInsensitive) == 0)
+                if (lights[i].mac.compare(light, Qt::CaseInsensitive) == 0
+                    || lights[i].name.compare(light, Qt::CaseInsensitive) == 0)
                     row = i;
             if (row < 0) {
-                err << "glow: no light called " << target << "\n";
+                err << "glow: no light called " << light << "\n";
                 return 1;
             }
         }
-        if (command == "toggle")
+        if (step)
+            backend.applyCircadian();
+        else if (!rhythm.isEmpty())
+            backend.setCircadian(row, rhythm == "on");
+        else if (command == "toggle")
             backend.togglePower(row);
         else
             backend.setPower(row, command == "on");
         backend.flushNow();
         waitFor(backend, SettleTimeoutMs, [&] { return backend.settled(); });
+        if (scheduler.busy()) {
+            QEventLoop loop;
+            QObject::connect(&scheduler, &Scheduler::finished, &loop, &QEventLoop::quit);
+            QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
         const auto &lights = backend.lights()->lights();
         const bool lost = row >= 0 ? !lights[row].reachable
                                    : std::any_of(lights.begin(), lights.end(), [](const Light &l) { return !l.reachable; });
-        if (lost) {
+        if (lost && !step) {
             err << "glow: a light didn't confirm the change\n";
             if (json)
                 out << QJsonDocument(status(backend.lights())).toJson(QJsonDocument::Compact) << "\n";

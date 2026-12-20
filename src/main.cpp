@@ -17,6 +17,7 @@
 
 #include "backend.h"
 #include "cli.h"
+#include "scheduler.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -63,6 +64,11 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
+    Scheduler scheduler;
+    backend.setScheduler([&scheduler](bool on) { scheduler.apply(on); });
+    // Rewrites the job in case glow has moved since it was made.
+    if (backend.circadianCount() > 0)
+        scheduler.apply(true);
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

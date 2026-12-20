@@ -41,6 +41,7 @@ ApplicationWindow {
     readonly property bool curHasColor: current ? current.hasColor : backend.lights.anyColor
     readonly property bool curHasTemperature: current ? current.hasTemperature : backend.lights.anyTemperature
     readonly property bool curReachable: current ? current.reachable : true
+    readonly property bool curCircadian: current ? current.circadian : backend.lights.allCircadian
     readonly property int minTemperature: curHasColor ? 2200 : 2700
 
     function lightName(name, mac, hasColor, hasTemperature) {
@@ -87,6 +88,7 @@ ApplicationWindow {
     Shortcut { sequence: "C"; enabled: !win.typing && win.curHasColor; onActivated: win.tab = 1 }
     Shortcut { sequence: "S"; enabled: !win.typing; onActivated: win.tab = 2 }
     Shortcut { sequence: "E"; enabled: !win.typing && !win.all; onActivated: renameDialog.open() }
+    Shortcut { sequence: "R"; enabled: !win.typing && backend.lights.count > 0; onActivated: backend.setCircadian(win.selected, !win.curCircadian) }
     Shortcut { sequence: "F5"; enabled: !win.typing; onActivated: backend.scan() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -188,7 +190,11 @@ ApplicationWindow {
                             width: ListView.view.width
                             selected: ListView.isCurrentItem
                             title: displayName
-                            subtitle: !reachable ? qsTr("Not responding") : lit ? win.percent(brightness) : qsTr("Off")
+                            required property bool circadian
+                            subtitle: !reachable ? qsTr("Not responding")
+                                : !lit ? qsTr("Off")
+                                : circadian ? qsTr("Circadian · %1").arg(win.percent(brightness))
+                                : win.percent(brightness)
                             swatch: glow
                             onClicked: win.selected = index
                             onDoubleClicked: { win.selected = index; renameDialog.open() }
@@ -316,6 +322,77 @@ ApplicationWindow {
                             onMoved: backend.setBrightness(win.selected, value)
                             // Moving the handle would break a plain binding.
                             Binding on value { value: win.curBrightness; when: !brightness.pressed }
+                        }
+                    }
+
+                    // The circadian rhythm: a switch, and the day it follows.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 16
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Label { Layout.fillWidth: true; text: qsTr("Circadian rhythm"); font.bold: true }
+                                Label {
+                                    objectName: "circadianSummary"
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    color: theme.colors.muted
+                                    text: win.curCircadian
+                                        ? qsTr("Following the sun: %1 K at %2 now").arg(Number(backend.circadianKelvin).toLocaleString(Qt.locale(), 'f', 0)).arg(win.percent(backend.circadianBrightness))
+                                        : qsTr("Warm and dim at night, cool and bright by day, following the sun")
+                                }
+                            }
+                            Switch {
+                                objectName: "circadian"
+                                checked: win.curCircadian
+                                focusPolicy: Qt.NoFocus
+                                onToggled: backend.setCircadian(win.selected, checked)
+                            }
+                        }
+
+                        // The day from midnight to midnight, as the light it
+                        // gives, with a mark at now. A clock runs left to
+                        // right in every language here, like the hues.
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 14
+                            visible: win.curCircadian
+                            LayoutMirroring.enabled: false
+                            LayoutMirroring.childrenInherit: true
+
+                            Row {
+                                id: dayStrip
+                                anchors.fill: parent
+                                Repeater {
+                                    model: backend.circadianDay
+                                    delegate: Rectangle {
+                                        required property color modelData
+                                        width: dayStrip.width / 48
+                                        height: dayStrip.height
+                                        color: modelData
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                x: backend.dayProgress * parent.width - width / 2
+                                y: -3
+                                width: 3
+                                height: parent.height + 6
+                                radius: 1
+                                color: theme.foreground
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: win.curCircadian
+                            color: theme.colors.muted
+                            font.pixelSize: 12
+                            text: qsTr("Sunrise %1 · Sunset %2").arg(backend.sunrise).arg(backend.sunset)
                         }
                     }
 
@@ -589,6 +666,7 @@ ApplicationWindow {
                     { keys: "W", action: qsTr("White") },
                     { keys: "C", action: qsTr("Color") },
                     { keys: "S", action: qsTr("Scenes") },
+                    { keys: "R", action: qsTr("Circadian rhythm on or off") },
                     { keys: "E", action: qsTr("Name the light") },
                     { keys: "F5", action: qsTr("Search again") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },

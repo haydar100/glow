@@ -47,6 +47,7 @@ QVariant LightModel::data(const QModelIndex &index, int role) const {
     case HasColorRole: return light.hasColor();
     case HasTemperatureRole: return light.hasTemperature();
     case ReachableRole: return light.reachable;
+    case CircadianRole: return light.circadian;
     }
     return {};
 }
@@ -66,6 +67,7 @@ QHash<int, QByteArray> LightModel::roleNames() const {
         {HasColorRole, "hasColor"},
         {HasTemperatureRole, "hasTemperature"},
         {ReachableRole, "reachable"},
+        {CircadianRole, "circadian"},
     };
 }
 
@@ -90,6 +92,14 @@ bool LightModel::anyColor() const {
 
 bool LightModel::anyTemperature() const {
     return std::any_of(m_lights.begin(), m_lights.end(), [](const Light &l) { return l.hasTemperature(); });
+}
+
+bool LightModel::allCircadian() const {
+    return !m_lights.isEmpty() && std::all_of(m_lights.begin(), m_lights.end(), [](const Light &l) { return l.circadian; });
+}
+
+bool LightModel::anyCircadian() const {
+    return std::any_of(m_lights.begin(), m_lights.end(), [](const Light &l) { return l.circadian; });
 }
 
 int LightModel::indexOfMac(const QString &mac) const {
