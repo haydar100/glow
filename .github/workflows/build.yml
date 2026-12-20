@@ -46,8 +46,17 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      # The report goes to a file and is printed from there: on Windows, Qt's
+      # test log doesn't reach the job's output through ctest.
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          status=0
+          build/glow_tests -o test-results.txt,txt || status=$?
+          cat test-results.txt
+          exit $status
 
       # A folder with glow.exe, the Qt libraries and QML it loads, and the
       # Visual C++ runtime, so it runs on a clean Windows 11 without installing
