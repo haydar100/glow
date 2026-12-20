@@ -1,3 +1,4 @@
+#include <functional>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -19,6 +20,7 @@
 #include "backend.h"
 #include "circadian.h"
 #include "cli.h"
+#include "instance.h"
 #include "scheduler.h"
 #include "tray.h"
 #include "theme.h"
@@ -635,7 +637,51 @@ private slots:
 
         action("Open Glow")->trigger();
         QCOMPARE(opened, 1);
-        QVERIFY(action("Quit"));
+        QVERIFY(action("Quit Glow"));
+    }
+
+    void reachesTheRunningGlow() {
+        const QString name = "glow-test-" + QString::number(QCoreApplication::applicationPid());
+        // Sending blocks while it waits for the answer, so it runs on a thread
+        // of its own while this one answers.
+        auto onThread = [](const std::function<void()> &work) {
+            std::unique_ptr<QThread> thread(QThread::create(work));
+            thread->start();
+            QDeadlineTimer deadline(5000);
+            while (!thread->isFinished() && !deadline.hasExpired())
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            thread->wait();
+        };
+        auto sendFromThread = [&](const QByteArray &message) {
+            bool sent = false;
+            onThread([&] { sent = Instance(name).send(message); });
+            return sent;
+        };
+        auto commandFromThread = [&](const QString &command) {
+            int code = -1;
+            onThread([&] { code = cli::run({"glow", command}, {}, 0, name); });
+            return code;
+        };
+
+        QCOMPARE(commandFromThread("running"), 1);
+        QCOMPARE(commandFromThread("quit"), 1);
+
+        Instance first(name);
+        QVERIFY(first.listen());
+        QSignalSpy shown(&first, &Instance::showRequested);
+        QSignalSpy quit(&first, &Instance::quitRequested);
+        // A second Glow finds the first, and shows it rather than opening.
+        Instance second(name);
+        bool listened = true;
+        onThread([&] { listened = second.listen(); });
+        QVERIFY(!listened);
+        QVERIFY(sendFromThread("show"));
+        QTRY_COMPARE(shown.size(), 1);
+
+        QCOMPARE(commandFromThread("running"), 0);
+        QCOMPARE(quit.size(), 0);
+        QCOMPARE(commandFromThread("quit"), 0);
+        QTRY_COMPARE(quit.size(), 1);
     }
 
     void marksLightsThatStopAnswering() {

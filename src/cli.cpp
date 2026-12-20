@@ -9,13 +9,14 @@
 #include <QTimer>
 
 #include "backend.h"
+#include "instance.h"
 #include "scheduler.h"
 
 namespace cli {
 
 namespace {
 
-const QStringList Commands{"status", "on", "off", "toggle", "circadian", "help", "--help", "-h", "--version"};
+const QStringList Commands{"status", "on", "off", "toggle", "circadian", "quit", "running", "help", "--help", "-h", "--version"};
 
 // How long to wait for lights that answered last time before sweeping the
 // whole network for them.
@@ -33,7 +34,9 @@ void usage(QTextStream &out) {
            "  circadian on|off [light]\n"
            "                 Start or stop the circadian rhythm for a light, or all\n"
            "  circadian      Move the lights that follow the rhythm to its step now\n"
-           "                 (what the background job runs every five minutes)\n\n"
+           "                 (what the background job runs every five minutes)\n"
+           "  running        Exit 0 if the Glow window is running, 1 if not\n"
+           "  quit           Close the running Glow window\n\n"
            "A light is its name or its MAC address. --json prints the lights as JSON.\n";
 }
 
@@ -84,7 +87,7 @@ bool isCommand(const QStringList &arguments) {
     return arguments.size() > 1 && Commands.contains(arguments.at(1));
 }
 
-int run(const QStringList &arguments, const QString &configDirectory, quint16 port) {
+int run(const QStringList &arguments, const QString &configDirectory, quint16 port, const QString &instanceName) {
     QTextStream out(stdout), err(stderr);
     QStringList args = arguments.mid(1);
     const bool json = args.removeAll("--json") > 0;
@@ -93,6 +96,16 @@ int run(const QStringList &arguments, const QString &configDirectory, quint16 po
 
     if (command == "help" || command == "--help" || command == "-h") {
         usage(out);
+        return 0;
+    }
+    // These talk to the running window and need nothing from the network.
+    if (command == "running" || command == "quit") {
+        Instance instance(instanceName);
+        if (!instance.send(command == "quit" ? "quit" : "ping")) {
+            if (command == "quit")
+                err << "glow: Glow isn't running\n";
+            return 1;
+        }
         return 0;
     }
     if (command == "--version") {

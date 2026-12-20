@@ -114,7 +114,7 @@ void Tray::rebuild() {
     start->setChecked(startsWithSystem());
     connect(start, &QAction::triggered, this, [](bool on) { setStartsWithSystem(on); });
 #endif
-    m_menu.addAction(tr("Quit"), qApp, &QCoreApplication::quit);
+    m_menu.addAction(tr("Quit Glow"), qApp, &QCoreApplication::quit);
 }
 
 bool Tray::startsWithSystem() {

@@ -17,5 +17,6 @@
   "light.plain": "Light %1",
   "popup.circadian": "Circadian rhythm",
   "popup.circadianHint": "Warm at night, cool by day",
-  "popup.circadianLevel": "Circadian · %1 %"
+  "popup.circadianLevel": "Circadian · %1 %",
+  "popup.quit": "Quit Glow"
 }

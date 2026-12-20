@@ -17,5 +17,6 @@
   "light.plain": "Лампа %1",
   "popup.circadian": "Циркаден ритъм",
   "popup.circadianHint": "Топло нощем, студено денем",
-  "popup.circadianLevel": "Циркаден · %1 %"
+  "popup.circadianLevel": "Циркаден · %1 %",
+  "popup.quit": "Изход от Glow"
 }

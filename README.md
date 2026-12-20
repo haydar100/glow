@@ -79,6 +79,10 @@ omarchy bar put haydar100.glow --section right
 ```
 
 `omarchy-shell shell toggle haydar100.glow` opens its card, for a key binding.
+While the Glow window is running, the card ends with **Quit Glow**.
+
+Glow runs one window at a time: opening it again brings the running window
+forward. `glow running` tells whether it is running, and `glow quit` closes it.
 After updating the widget's files, restart the shell (`omarchy-restart-shell`):
 Quickshell keeps its first copy of a plugin outside its own folder.
 

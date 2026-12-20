@@ -17,5 +17,6 @@
   "light.plain": "Lamba %1",
   "popup.circadian": "Sirkadiyen ritim",
   "popup.circadianHint": "Geceleri sıcak, gündüzleri soğuk",
-  "popup.circadianLevel": "Sirkadiyen · %%1"
+  "popup.circadianLevel": "Sirkadiyen · %%1",
+  "popup.quit": "Glow'dan çık"
 }

@@ -17,5 +17,6 @@
   "light.plain": "Lamp %1",
   "popup.circadian": "Dagritme",
   "popup.circadianHint": "Warm 's nachts, koel overdag",
-  "popup.circadianLevel": "Dagritme · %1 %"
+  "popup.circadianLevel": "Dagritme · %1 %",
+  "popup.quit": "Glow afsluiten"
 }

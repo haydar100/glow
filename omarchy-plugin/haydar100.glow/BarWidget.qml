@@ -86,8 +86,18 @@ BarWidget {
     return strings.t("light.plain").arg(tag)
   }
 
+  // Whether the Glow window is running, asked each time the card opens, so
+  // Quit Glow shows only when there is something to quit.
+  property bool appRunning: false
+
   Component.onCompleted: refresh()
-  onPopupOpenChanged: if (popupOpen) refresh()
+  onPopupOpenChanged: if (popupOpen) { refresh(); runningCheck.running = true }
+
+  Process {
+    id: runningCheck
+    command: ["glow", "running"]
+    onExited: function(exitCode) { root.appRunning = exitCode === 0 }
+  }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -293,6 +303,18 @@ BarWidget {
         onTriggered: {
           root.popupOpen = false
           Quickshell.execDetached(["glow"])
+        }
+      }
+
+      PopupMenuRow {
+        objectName: "quitApp"
+        width: parent.width
+        visible: root.appRunning
+        text: strings.t("popup.quit")
+        onTriggered: {
+          root.popupOpen = false
+          root.appRunning = false
+          Quickshell.execDetached(["glow", "quit"])
         }
       }
     }

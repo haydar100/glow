@@ -10,6 +10,7 @@ namespace cli {
 // Whether these arguments are a command rather than a request for the window.
 bool isCommand(const QStringList &arguments);
 // Runs the command and returns the exit code: 0 done, 1 failed (on stderr).
-int run(const QStringList &arguments, const QString &configDirectory = {}, quint16 port = 0);
+int run(const QStringList &arguments, const QString &configDirectory = {}, quint16 port = 0,
+        const QString &instanceName = {});
 
 } // namespace cli

@@ -20,6 +20,7 @@
 
 #include "backend.h"
 #include "cli.h"
+#include "instance.h"
 #include "scheduler.h"
 #include "tray.h"
 #include "theme.h"
@@ -66,6 +67,14 @@ int main(int argc, char *argv[]) {
 
     QQuickStyle::setStyle("Material");
 
+    // One Glow per user: opening it again brings the running window forward.
+    // `omarchy agent look` draws a copy of its own, beside a running Glow.
+    Instance instance;
+    if (!qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT") && !instance.listen()) {
+        instance.send("show");
+        return 0;
+    }
+
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
     Translator translator;
@@ -110,6 +119,17 @@ int main(int argc, char *argv[]) {
         app.setQuitOnLastWindowClosed(false);
     }
 #endif
+
+    // `glow quit`, from the bar widget's Quit Glow, ends this window; opening
+    // Glow again shows it.
+    QObject::connect(&instance, &Instance::quitRequested, &app, &QCoreApplication::quit);
+    QObject::connect(&instance, &Instance::showRequested, &app, [&engine] {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+            window->show();
+            window->raise();
+            window->requestActivate();
+        }
+    });
 
     // The window is up first; the lights fill its list as they answer.
     QTimer::singleShot(0, &backend, &Backend::scan);
